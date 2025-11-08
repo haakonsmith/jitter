@@ -1,0 +1,11 @@
+[package]
+name = "assembler"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+bitfield-struct = "0.10.1"
+bitflag = "0.10.1"
+bitflags = "2.8.0"
+similar-asserts = "1.7.0"
+thiserror = "2.0.11"
