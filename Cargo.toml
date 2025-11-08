@@ -12,6 +12,7 @@ assembler = { path = "./assembler" }
 lexer = { path = "./lexer" }
 parser = { path = "./parser" }
 interpreter = { path = "./interpreter" }
+ariadne = "0.6.0"
 
 [dependencies]
 assembler = { workspace = true }

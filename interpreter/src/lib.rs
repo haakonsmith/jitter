@@ -68,11 +68,6 @@ pub struct Interpreter {
 }
 
 impl Interpreter {
-    // pub fn interpret_str<'a>(string: &'a str) -> Result<(), WalkingError<'a>> {
-    //     let tokens = parser::lexer::tokenise(string).unwrap();
-    //     let stmts = parser::parse(&tokens).unwrap();
-    // }
-
     pub fn interpret<'a>(
         &mut self,
         stmts: impl IntoIterator<Item = Stmt<'a>>,

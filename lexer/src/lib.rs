@@ -9,6 +9,14 @@ use logos::Span;
 #[logos(skip r"[ \t\n\f]+")] // Ignore this regex pattern between tokens
 pub enum Token<'a> {
     // Tokens can be literal strings, of any length.
+    #[token("+=")]
+    AddEquals,
+    #[token("-=")]
+    MinusEquals,
+    #[token("/=")]
+    DivideEquals,
+    #[token("*=")]
+    MultiplyEquals,
     #[token("=")]
     Equals,
     #[token("+")]
@@ -19,10 +27,26 @@ pub enum Token<'a> {
     Divide,
     #[token("*")]
     Multiply,
+    #[token("...")]
+    ClosedRange,
+    #[token("..<")]
+    HalfOpenRange,
     #[token("let")]
     Let,
+    #[token("for")]
+    For,
+    #[token("in")]
+    In,
+    #[token("while")]
+    While,
     #[token(";")]
     Semicolon,
+
+    #[token("{")]
+    LCurly,
+
+    #[token("}")]
+    RCurly,
 
     #[token("(")]
     LParen,
@@ -40,12 +64,23 @@ pub enum Token<'a> {
 impl Display for Token<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Token::RCurly => write!(f, "}}"),
+            Token::LCurly => write!(f, "{{"),
+            Token::AddEquals => write!(f, "+="),
+            Token::MinusEquals => write!(f, "-="),
+            Token::MultiplyEquals => write!(f, "*="),
+            Token::DivideEquals => write!(f, "/="),
             Token::Equals => write!(f, "="),
             Token::Plus => write!(f, "+"),
             Token::Minus => write!(f, "-"),
             Token::Divide => write!(f, "/"),
             Token::Multiply => write!(f, "*"),
             Token::Let => write!(f, "let"),
+            Token::For => write!(f, "for"),
+            Token::HalfOpenRange => write!(f, "..<"),
+            Token::ClosedRange => write!(f, "..."),
+            Token::In => write!(f, "in"),
+            Token::While => write!(f, "while"),
             Token::Semicolon => write!(f, ";"),
             Token::LParen => write!(f, "("),
             Token::RParen => write!(f, ")"),

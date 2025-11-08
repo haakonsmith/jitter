@@ -8,7 +8,7 @@ clap = { version = "4.5.51", features = ["derive"] }
 clap-stdin = "0.8.0"
 color-eyre = "0.6.5"
 eyre = "0.6.12"
-ariadne = "0.6.0"
 
+ariadne = { workspace = true }
 interpreter = { workspace = true }
 parser = { workspace = true }
