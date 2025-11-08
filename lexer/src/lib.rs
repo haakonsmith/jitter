@@ -1,11 +1,16 @@
 #![feature(iter_collect_into)]
 
+use std::fmt::Display;
+
 pub use logos::Logos;
+use logos::Span;
 
 #[derive(Logos, Debug, PartialEq, Clone, Eq, Hash)]
 #[logos(skip r"[ \t\n\f]+")] // Ignore this regex pattern between tokens
-pub enum Token {
+pub enum Token<'a> {
     // Tokens can be literal strings, of any length.
+    #[token("=")]
+    Equals,
     #[token("+")]
     Plus,
     #[token("-")]
@@ -14,6 +19,10 @@ pub enum Token {
     Divide,
     #[token("*")]
     Multiply,
+    #[token("let")]
+    Let,
+    #[token(";")]
+    Semicolon,
 
     #[token("(")]
     LParen,
@@ -23,15 +32,77 @@ pub enum Token {
 
     #[regex("[1-9][0-9]*", |lex| lex.slice().parse::<isize>().ok())]
     Integer(isize),
+
+    #[regex("[a-zA-z_][a-zA-z_0-9]*")]
+    Ident(&'a str),
 }
 
-pub fn tokenise(input: &str) -> Result<Vec<Token>, ()> {
+impl Display for Token<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Token::Equals => write!(f, "="),
+            Token::Plus => write!(f, "+"),
+            Token::Minus => write!(f, "-"),
+            Token::Divide => write!(f, "/"),
+            Token::Multiply => write!(f, "*"),
+            Token::Let => write!(f, "let"),
+            Token::Semicolon => write!(f, ";"),
+            Token::LParen => write!(f, "("),
+            Token::RParen => write!(f, ")"),
+            Token::Integer(n) => write!(f, "{}", n),
+            Token::Ident(s) => write!(f, "{}", s),
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("Invalid token '{raw}' found at {span:?}")]
+pub struct TokenisationError<'a> {
+    pub span: std::ops::Range<usize>,
+    pub raw: &'a str,
+}
+
+pub type SpannedToken<'a> = (Span, Token<'a>);
+
+pub fn tokenise(input: &str) -> Result<Vec<SpannedToken<'_>>, TokenisationError<'_>> {
     let lexer = Token::lexer(input);
 
-    let tokens = lexer.collect::<Result<Vec<_>, _>>();
+    let mut tokens = Vec::new();
 
-    tokens
+    for (token, span) in lexer.spanned() {
+        match token {
+            Ok(x) => tokens.push((span, x)),
+            Err(_) => {
+                return Err(TokenisationError {
+                    raw: &input[span.clone()],
+                    span,
+                });
+            }
+        }
+    }
+
+    Ok(tokens)
 }
+
+// pub fn untokenise<'a>(input: impl Iterator<Item = Token<'a>>) -> String {
+//     let mut buffer = String::new();
+
+//     for token in input {
+//         match token {
+//             Token::Equals => todo!(),
+//             Token::Plus => todo!(),
+//             Token::Minus => todo!(),
+//             Token::Divide => todo!(),
+//             Token::Multiply => todo!(),
+//             Token::Let => todo!(),
+//             Token::Semicolon => todo!(),
+//             Token::LParen => todo!(),
+//             Token::RParen => todo!(),
+//             Token::Integer(_) => todo!(),
+//             Token::Ident(_) => todo!(),
+//         }
+//     }
+// }
 
 #[cfg(test)]
 mod tests {

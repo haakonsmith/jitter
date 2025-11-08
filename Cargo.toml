@@ -5,17 +5,24 @@ edition = "2024"
 
 [workspace]
 resolver = "2"
-members = ["assembler", "lexer", "parser", "tree-walker"]
+members = ["assembler", "lexer", "parser", "repl", "interpreter"]
 
-[dependencies]
+[workspace.dependencies]
 assembler = { path = "./assembler" }
 lexer = { path = "./lexer" }
 parser = { path = "./parser" }
+interpreter = { path = "./interpreter" }
+
+[dependencies]
+assembler = { workspace = true }
+lexer = { workspace = true }
+parser = { workspace = true }
 
 bitfield-struct = "0.10.1"
 # dynasmrt = "3.0.1"
 dynasmrt = { git = "https://github.com/recmo/dynasm-rs", branch = "recmo/macos-cachelines" }
 thiserror = "2.0.11"
+
 
 # [patch.crates-io]
 # dynasmrt = {git = "https://github.com/recmo/dynasm-rs"}
