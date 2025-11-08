@@ -14,36 +14,6 @@ pub enum ExprValue {
     None,
     Integer(isize),
 }
-// #[derive(Debug, Default)]
-// pub struct ExprEval {
-//     binary_a: i64,
-//     binary_b: i64,
-//     binary_res: i64,
-//     // reg1: i64, // ast: Vec<Node>,
-// }
-
-// impl ExprValue {
-//     fn eval(&mut self, node: Expr) -> Result<Self, WalkingError> {
-//         println!("{node:?}");
-//         match node {
-//             Expr::Integer(x) => Ok(Self::Integer(x)),
-//             Expr::Binary { a, b, operator } => {
-//                 // self.eval(a)?;
-//                 // self.eval(b)?;
-
-//                 self.binary_res = match operator {
-//                     parser::BinaryOperator::Subtract => self.binary_a - self.binary_b,
-//                     parser::BinaryOperator::Add => todo!(),
-//                     parser::BinaryOperator::Multiply => todo!(),
-//                     parser::BinaryOperator::Divide => todo!(),
-//                 };
-
-//                 // Ok(())
-//             }
-//             node => Err(WalkingError::UnexpectedNode(node.clone())),
-//         }
-//     }
-// }
 
 pub trait EvalExpr {
     fn eval(self) -> Result<ExprValue, WalkingError>;
@@ -56,8 +26,6 @@ impl EvalExpr for Expr {
             Expr::Binary { a, b, operator } => {
                 let a = a.eval()?;
                 let b = b.eval()?;
-
-                println!("a: {a:?}, b: {b:?}");
 
                 match (a, b) {
                     (ExprValue::Integer(a), ExprValue::Integer(b)) => {
@@ -84,7 +52,7 @@ mod tests {
 
     #[test]
     fn test_eval() {
-        let tokens = tokenise("1 + 2 * 4 / 3").unwrap();
+        let tokens = tokenise("(1 + 2) * 4 / 3").unwrap();
 
         let expr = parse(&tokens).unwrap();
 
