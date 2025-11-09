@@ -73,6 +73,16 @@ impl Interpreter {
         self.scope_depth -= 1;
     }
 
+    fn interpret_in_scope<'a>(
+        &mut self,
+        stmts: impl IntoIterator<Item = Stmt<'a>>,
+    ) -> Result<ExprValue, WalkingError<'a>> {
+        self.push_scope();
+        let res = self.interpret(stmts);
+        self.pop_scope();
+        res
+    }
+
     fn eval<'a>(&mut self, expr: Expr<'a>) -> Result<ExprValue, WalkingError<'a>> {
         use BinaryOperator as BO;
         use Expr as E;
@@ -110,16 +120,12 @@ impl Interpreter {
                     )),
                 }
             }
-            E::Block(stmts) => {
-                self.push_scope();
-                let res = self.interpret(stmts);
-                self.pop_scope();
-                res
-            }
+            E::Block(stmts) => self.interpret_in_scope(stmts),
             E::Loop(stmts) => loop {
-                let val = self.interpret(stmts.clone())?;
+                let val = self.interpret_in_scope(stmts.clone())?;
 
                 if self.break_flag {
+                    self.break_flag = false;
                     break Ok(val);
                 }
             },
@@ -132,9 +138,10 @@ impl Interpreter {
                     break Ok(EV::Unit);
                 }
 
-                let val = self.interpret(body.clone())?;
+                let val = self.interpret_in_scope(body.clone())?;
 
                 if self.break_flag {
+                    self.break_flag = false;
                     break Ok(val);
                 }
             },
@@ -148,9 +155,9 @@ impl Interpreter {
                 };
 
                 if value == true {
-                    self.interpret(then_branch)
+                    self.interpret_in_scope(then_branch)
                 } else if let Some(else_branch) = else_branch {
-                    self.interpret(else_branch)
+                    self.interpret_in_scope(else_branch)
                 } else {
                     Ok(ExprValue::Unit)
                 }
@@ -286,5 +293,30 @@ mod tests {
             }"
         );
         assert_eq!(res, Ok(ExprValue::Integer(11)));
+
+        let (interpreter, res) = test_interp!(
+            "
+            let x = 1;
+            loop {
+                let y = 1;
+                x += 1;
+
+                if x > 10 {
+                    break x;
+                }
+            }
+            y"
+        );
+        assert_eq!(res, Err(WalkingError::MissingVariable("y")));
+
+        let (interpreter, res) = test_interp!(
+            "
+            let x = 1;
+            if x == 1 {
+                let y = 1;
+            }
+            y"
+        );
+        assert_eq!(res, Err(WalkingError::MissingVariable("y")));
     }
 }
