@@ -1,0 +1,26 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"1 + 2 * 3 - 4 / 2\")"
+---
+- Expr:
+    Binary:
+      a:
+        Binary:
+          a:
+            Integer: 1
+          b:
+            Binary:
+              a:
+                Integer: 2
+              b:
+                Integer: 3
+              operator: Multiply
+          operator: Add
+      b:
+        Binary:
+          a:
+            Integer: 4
+          b:
+            Integer: 2
+          operator: Divide
+      operator: Subtract

@@ -1,0 +1,24 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"while x + 1 { y *= 2 }\")"
+---
+- Expr:
+    While:
+      condition:
+        Binary:
+          a:
+            Ident: x
+          b:
+            Integer: 1
+          operator: Add
+      body:
+        - Assignment:
+            lhs: y
+            rhs:
+              Binary:
+                a:
+                  Ident: y
+                b:
+                  Integer: 2
+                operator: Multiply
+            declaration: false

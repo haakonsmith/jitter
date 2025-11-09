@@ -1,0 +1,16 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"foo + bar * baz\")"
+---
+- Expr:
+    Binary:
+      a:
+        Ident: foo
+      b:
+        Binary:
+          a:
+            Ident: bar
+          b:
+            Ident: baz
+          operator: Multiply
+      operator: Add

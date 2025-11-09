@@ -1,0 +1,44 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"x += 1; y -= 2; z *= 3; w /= 4\")"
+---
+- Assignment:
+    lhs: x
+    rhs:
+      Binary:
+        a:
+          Ident: x
+        b:
+          Integer: 1
+        operator: Add
+    declaration: false
+- Assignment:
+    lhs: y
+    rhs:
+      Binary:
+        a:
+          Ident: y
+        b:
+          Integer: 2
+        operator: Subtract
+    declaration: false
+- Assignment:
+    lhs: z
+    rhs:
+      Binary:
+        a:
+          Ident: z
+        b:
+          Integer: 3
+        operator: Multiply
+    declaration: false
+- Assignment:
+    lhs: w
+    rhs:
+      Binary:
+        a:
+          Ident: w
+        b:
+          Integer: 4
+        operator: Divide
+    declaration: false

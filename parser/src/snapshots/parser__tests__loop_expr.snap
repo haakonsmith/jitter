@@ -1,0 +1,14 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"while 1 { let x = 1 }\")"
+---
+- Expr:
+    While:
+      condition:
+        Integer: 1
+      body:
+        - Assignment:
+            lhs: x
+            rhs:
+              Integer: 1
+            declaration: true

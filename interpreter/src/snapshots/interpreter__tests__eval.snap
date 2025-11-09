@@ -1,0 +1,24 @@
+---
+source: interpreter/src/lib.rs
+expression: "test_interp!(\"let x = (1 + 2) * 4 / 3;\n            let y = 2 + 3 * 5;\n            let z = x + y;\")"
+---
+(Interpreter(
+  variables: [
+    StackVariable(
+      value: Integer(4),
+      name: "x",
+      scope_depth: 0,
+    ),
+    StackVariable(
+      value: Integer(17),
+      name: "y",
+      scope_depth: 0,
+    ),
+    StackVariable(
+      value: Integer(21),
+      name: "z",
+      scope_depth: 0,
+    ),
+  ],
+  scope_depth: 0,
+), Ok(Unit))

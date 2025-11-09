@@ -1,8 +1,10 @@
-use std::collections::HashMap;
-
 use parser::{BinaryOperator, Expr, Stmt};
 
+#[cfg(feature = "serde")]
+use serde::{Deserialize, Serialize};
+
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum WalkingError<'a> {
     #[error("Unexpected token {0:?}")]
     UnexpectedExpr(Expr<'a>),
@@ -13,6 +15,7 @@ pub enum WalkingError<'a> {
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum ExprValue {
     #[default]
     Unit,
@@ -29,6 +32,7 @@ impl std::fmt::Display for ExprValue {
 }
 
 #[derive(Debug)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct StackVariable {
     value: ExprValue,
     name: String,
@@ -41,9 +45,11 @@ pub struct StackVariable {
 // }
 
 #[derive(Debug, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Interpreter {
     variables: Vec<StackVariable>,
     scope_depth: usize,
+    break_flag: bool,
     // scope_stack: Vec<Scope>,
 }
 
@@ -102,6 +108,13 @@ impl Interpreter {
                 self.pop_scope();
                 res
             }
+            E::Loop(stmts) => loop {
+                let val = self.interpret(stmts.clone())?;
+
+                if self.break_flag {
+                    break Ok(val);
+                }
+            },
             node => Err(WalkingError::UnexpectedExpr(node.clone())),
         }
     }
@@ -113,6 +126,14 @@ impl Interpreter {
         let mut last_expr = ExprValue::Unit;
         for stmt in stmts {
             match stmt {
+                Stmt::Break { binding } => {
+                    self.break_flag = true;
+                    return if let Some(binding) = binding {
+                        self.eval(binding)
+                    } else {
+                        Ok(ExprValue::Unit)
+                    };
+                }
                 Stmt::Expr(expr) => last_expr = self.eval(expr)?,
                 Stmt::Assignment {
                     lhs,
@@ -169,12 +190,11 @@ mod tests {
 
     #[test]
     fn test_eval() {
-        let (interpreter, res) = test_interp!(
+        insta::assert_ron_snapshot!(test_interp!(
             "let x = (1 + 2) * 4 / 3;
             let y = 2 + 3 * 5;
             let z = x + y;"
-        );
-        assert_eq!(res, Ok(ExprValue::Unit));
+        ));
     }
 
     #[test]
@@ -188,6 +208,14 @@ mod tests {
         let (interpreter, res) = test_interp!("let x = { let x = 1; x += 1; x }; x");
         assert_eq!(res, Ok(ExprValue::Integer(2)));
 
-        // interpreter.variables.get("x");
+        let (interpreter, res) = test_interp!(
+            "
+            let x = 1;
+            loop {
+                x += 1;
+                break x;
+            }"
+        );
+        assert_eq!(res, Ok(ExprValue::Integer(2)));
     }
 }

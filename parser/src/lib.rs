@@ -7,7 +7,11 @@ use chumsky::{
 pub use lexer;
 use lexer::{Token, TokenisationError};
 
+#[cfg(feature = "serde")]
+use serde::{Deserialize, Serialize};
+
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum BinaryOperator {
     Subtract,
     Add,
@@ -16,17 +20,19 @@ pub enum BinaryOperator {
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum UnaryOperator {
     Negate,
 }
 
 #[derive(Debug, PartialEq, Clone, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum Expr<'a> {
     While {
         condition: Box<Expr<'a>>,
-        body: Box<Expr<'a>>,
+        body: Vec<Stmt<'a>>,
     },
-    Loop(Box<Expr<'a>>),
+    Loop(Vec<Stmt<'a>>),
     Block(Vec<Stmt<'a>>),
     Ident(&'a str),
     Integer(isize),
@@ -42,8 +48,12 @@ pub enum Expr<'a> {
 }
 
 #[derive(Debug, PartialEq, Eq, Clone)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum Stmt<'a> {
     Expr(Expr<'a>),
+    Break {
+        binding: Option<Expr<'a>>,
+    },
     Assignment {
         lhs: &'a str,
         rhs: Expr<'a>,
@@ -115,11 +125,17 @@ where
 
         let block = stmt
             .clone()
-            .separated_by(just(Token::Semicolon))
-            .allow_trailing()
+            .then_ignore(just(Token::Semicolon))
+            .repeated()
             .collect::<Vec<Stmt<'src>>>()
-            .delimited_by(just(Token::LCurly), just(Token::RCurly))
-            .map(Expr::Block);
+            .then(stmt.clone().or_not())
+            .map(|(mut stmts, final_stmt)| {
+                if let Some(final_stmt) = final_stmt {
+                    stmts.push(final_stmt);
+                }
+                stmts
+            })
+            .delimited_by(just(Token::LCurly), just(Token::RCurly));
 
         // While loops
         let while_loop = select! { Token::While }
@@ -127,10 +143,15 @@ where
             .then(block.clone())
             .map(|(condition, body)| Expr::While {
                 condition: Box::new(condition),
-                body: Box::new(body),
+                body,
             });
 
-        choice((while_loop, block, add_subtract))
+        // loops
+        let loop_expr = select! { Token::Loop }
+            .ignore_then(block.clone())
+            .map(Expr::Loop);
+
+        choice((while_loop, loop_expr, block.map(Expr::Block), add_subtract))
     })
 }
 
@@ -170,10 +191,14 @@ where
             declaration,
         });
 
+    let break_stmt = just(Token::Break)
+        .ignore_then(expr.clone().or_not())
+        .map(|binding| Stmt::Break { binding });
+
     // Expression as statement
     let expr_stmt = expr.map(Stmt::Expr);
 
-    choice((binding, compound_assignment, expr_stmt))
+    choice((binding, break_stmt, compound_assignment, expr_stmt))
 }
 
 /// Parses a block of semicolon-separated statements
@@ -182,13 +207,22 @@ fn block_parser<'tokens, 'src: 'tokens, I>()
 where
     I: ValueInput<'tokens, Token = Token<'src>, Span = SimpleSpan>,
 {
-    recursive(|stmt| {
+    let stmt = recursive(|stmt| {
         let expr = expr_parser(stmt.clone());
         stmt_parser(expr)
-    })
-    .separated_by(just(Token::Semicolon))
-    .allow_trailing()
-    .collect()
+    });
+
+    stmt.clone()
+        .then_ignore(just(Token::Semicolon))
+        .repeated()
+        .collect::<Vec<Stmt<'src>>>()
+        .then(stmt.or_not())
+        .map(|(mut stmts, final_stmt)| {
+            if let Some(final_stmt) = final_stmt {
+                stmts.push(final_stmt);
+            }
+            stmts
+        })
 }
 
 pub fn parse<'src>(
@@ -285,161 +319,90 @@ mod tests {
     /// Macro to simplify parser tests
     /// Usage: test_parse!("input code" => expected_ast);
     macro_rules! test_parse {
-        ($input:expr => $expected:expr) => {{
+        ($input:expr) => {{
             let tokens = tokenise($input).unwrap();
 
             #[cfg(feature = "rich-errors")]
             {
                 match parse_rich(tokens, function!()) {
-                    Ok(x) => assert_eq!(x, ($expected)),
+                    Ok(x) => x,
                     Err(x) => {
                         for rep in x {
                             use ariadne::Source;
 
                             rep.eprint((function!(), Source::from($input))).unwrap();
                         }
+                        panic!("Failed");
                     }
                 }
             }
             #[cfg(not(feature = "rich-errors"))]
-            assert_eq!(parse(tokens).unwrap(), $expected);
+            parse(tokens).unwrap()
+        }};
+        ($input:expr => $expected:expr) => {{
+            assert_eq!(test_parse!($input), $expected);
         }};
     }
 
     #[test]
     fn test_parser_single_expr() {
-        test_parse!("1 +   101  " => [S::Expr(E::binary(
-                E::Integer(1),
-                E::Integer(101),
-                BinaryOperator::Add
-            ))]
-        );
+        insta::assert_yaml_snapshot!(test_parse!("1 +   101  "));
     }
 
     #[test]
     fn test_parser_assignment() {
-        test_parse!("let x = 1;" => [
-            S::Assignment {
-                declaration: true,
-                lhs: "x",
-                rhs: E::Integer(1)
-            }
-        ]);
+        insta::assert_yaml_snapshot!(test_parse!("let x = 1;"));
     }
 
     #[test]
     fn test_block_assignment() {
-        test_parse!("let x = {let x = 1; x+=1; x }" => [
-            S::Assignment {
-                declaration: true,
-                lhs: "x",
-                rhs: E::Block(vec![
-                    S::Assignment {
-                        declaration: true,
-                        lhs: "x",
-                        rhs: E::Integer(1)
-                    },
-                    S::Assignment {
-                        declaration: true,
-                        lhs: "x",
-                        rhs: E::binary(E::Ident("x"), E::Integer(1), BinaryOperator::Add)
-                    },
-                    S::Expr(E::Ident("x"))
-                ])
-            }
-        ]);
+        insta::assert_yaml_snapshot!(test_parse!("let x = {let x = 1; x+=1; x }"));
     }
 
     #[test]
     fn test_loop_expr() {
-        test_parse!("while 1 { let x = 1 }" => [
-            S::Expr(E::While {
-                condition: Box::new(E::Integer(1)),
-                body: Box::new(E::Block(vec![S::Assignment {
-                    declaration: true,
-                    lhs: "x",
-                    rhs: E::Integer(1)
-                }]))
-            })
-        ]);
+        insta::assert_yaml_snapshot!(test_parse!("while 1 { let x = 1 }"));
 
-        test_parse!("let x = while 1 {}; while 1 {}" => [
-                S::Assignment {
-                    declaration: true,
-                    lhs: "x",
-                    rhs: E::While {
-                        condition: Box::new(E::Integer(1)),
-                        body: Box::new(E::Block(vec![]))
-                    }
-                },
-                S::Expr(E::While {
-                    condition: Box::new(E::Integer(1)),
-                    body: Box::new(E::Block(vec![]))
-                })
-            ]
-        );
+        insta::assert_yaml_snapshot!(test_parse!("let x = while 1 {}; while 1 {}"));
+
+        insta::assert_yaml_snapshot!(test_parse!(
+            "let x = 1;
+        loop {
+            x += 1;
+        }"
+        ));
+
+        insta::assert_yaml_snapshot!(test_parse!(
+            "let x = 1;
+        loop {
+            x += 1;
+            break x;
+        };
+
+        loop {break;}"
+        ));
     }
 
     #[test]
     fn test_parser_multi_while() {
-        test_parse!("while 1 {}; while 1 {}" => [
-            S::Expr(E::While {
-                condition: Box::new(E::Integer(1)),
-                body: Box::new(E::Block(vec![]))
-            }),
-            S::Expr(E::While {
-                condition: Box::new(E::Integer(1)),
-                body: Box::new(E::Block(vec![]))
-            }),
-        ]);
+        insta::assert_yaml_snapshot!(test_parse!("while 1 {}; while 1 {}"));
     }
 
     #[test]
     fn test_parser_multi_assignment() {
-        test_parse!(
+        insta::assert_yaml_snapshot!(test_parse!(
             "let x = 1;
+            let y = 1;
             let y = 1;
             x + y;
             x += y;
-            x += 1" => vec![
-                S::Assignment {
-                    declaration: true,
-                    lhs: "x",
-                    rhs: E::Integer(1)
-                },
-                S::Assignment {
-                    declaration: true,
-                    lhs: "y",
-                    rhs: E::Integer(1)
-                },
-                S::Expr(E::binary(
-                    E::Ident("x"),
-                    E::Ident("y"),
-                    BinaryOperator::Add
-                )),
-                S::Assignment {
-                    declaration: true,
-                    lhs: "x",
-                    rhs: E::binary(E::Ident("x"), E::Ident("y"), BinaryOperator::Add)
-                },
-                S::Assignment {
-                    declaration: true,
-                    lhs: "x",
-                    rhs: E::binary(E::Ident("x"), E::Integer(1), BinaryOperator::Add)
-                },
-            ]
-        );
+            x += 1"
+        ));
     }
 
     #[test]
     fn test_parser_nested_expr() {
-        test_parse!("1 + 2 +   101  " => vec![
-            Stmt::Expr(Expr::binary(
-                Expr::binary(Expr::Integer(1), Expr::Integer(2), BinaryOperator::Add),
-                Expr::Integer(101),
-                BinaryOperator::Add
-            ))
-        ]);
+        insta::assert_yaml_snapshot!(test_parse!("1 + 2 +   101  "));
     }
 
     #[test]
@@ -458,169 +421,80 @@ mod tests {
 
     #[test]
     fn test_parser_nested_expr_subtract() {
-        test_parse!("1 + 2 -   101  " => [
-            S::Expr(E::binary(
-                E::binary(E::Integer(1), E::Integer(2), BinaryOperator::Add),
-                E::Integer(101),
-                BinaryOperator::Subtract
-            ))
-        ]);
+        insta::assert_yaml_snapshot!(test_parse!("1 + 2 -   101  "));
     }
 
     #[test]
     fn test_parenthesized_expr() {
-        test_parse!("(1 + 2) * 3" => [
-            S::Expr(E::binary(
-                E::binary(E::Integer(1), E::Integer(2), BinaryOperator::Add),
-                E::Integer(3),
-                BinaryOperator::Multiply
-            ))
-        ]);
+        insta::assert_yaml_snapshot!(test_parse!("(1 + 2) * 3"));
     }
 
     #[test]
     fn test_unary_negation() {
-        test_parse!("--5" => [
-            S::Expr(E::unary(
-                E::unary(E::Integer(5), UnaryOperator::Negate),
-                UnaryOperator::Negate
-            ))
-        ]);
+        insta::assert_yaml_snapshot!(test_parse!("--5"));
     }
 
     #[test]
     fn test_complex_arithmetic() {
-        test_parse!("1 + 2 * 3 - 4 / 2" => [
-            S::Expr(E::binary(
-                E::binary(
-                    E::Integer(1),
-                    E::binary(E::Integer(2), E::Integer(3), BinaryOperator::Multiply),
-                    BinaryOperator::Add
-                ),
-                E::binary(E::Integer(4), E::Integer(2), BinaryOperator::Divide),
-                BinaryOperator::Subtract
-            ))
-        ]);
+        insta::assert_yaml_snapshot!(test_parse!("1 + 2 * 3 - 4 / 2"));
     }
 
     #[test]
     fn test_nested_while_loops() {
-        test_parse!("while 1 { while 2 { let x = 3 } }" => [
-            S::Expr(E::While {
-                condition: Box::new(E::Integer(1)),
-                body: Box::new(E::Block(vec![
-                    S::Expr(E::While {
-                        condition: Box::new(E::Integer(2)),
-                        body: Box::new(E::Block(vec![
-                            S::Assignment {
-                                declaration: true,
-                                lhs: "x",
-                                rhs: E::Integer(3)
-                            }
-                        ]))
-                    })
-                ]))
-            })
-        ]);
+        insta::assert_yaml_snapshot!(test_parse!("while 1 { while 2 { let x = 3 } }"));
     }
 
     #[test]
     fn test_while_with_complex_condition() {
-        test_parse!("while x + 1 { y *= 2 }" => [
-            S::Expr(E::While {
-                condition: Box::new(E::binary(E::Ident("x"), E::Integer(1), BinaryOperator::Add)),
-                body: Box::new(E::Block(vec![
-                    S::Assignment {
-                        declaration: true,
-                        lhs: "y",
-                        rhs: E::binary(E::Ident("y"), E::Integer(2), BinaryOperator::Multiply)
-                    }
-                ]))
-            })
-        ]);
+        insta::assert_yaml_snapshot!(test_parse!("while x + 1 { y *= 2 }"));
     }
 
     #[test]
     fn test_mixed_statements() {
-        test_parse!("let a = 5; a; a += 10; while a { a -= 1 }" => [
-            S::Assignment {
-                declaration: true,
-                lhs: "a",
-                rhs: E::Integer(5)
-            },
-            S::Expr(E::Ident("a")),
-            S::Assignment {
-                declaration: true,
-                lhs: "a",
-                rhs: E::binary(E::Ident("a"), E::Integer(10), BinaryOperator::Add)
-            },
-            S::Expr(E::While {
-                condition: Box::new(E::Ident("a")),
-                body: Box::new(E::Block(vec![
-                    S::Assignment {
-                        declaration: true,
-                        lhs: "a",
-                        rhs: E::binary(E::Ident("a"), E::Integer(1), BinaryOperator::Subtract)
-                    }
-                ]))
-            })
-        ]);
+        insta::assert_yaml_snapshot!(test_parse!("let a = 5; a; a += 10; while a { a -= 1 }"));
     }
 
     #[test]
     fn test_identifiers() {
-        test_parse!("foo + bar * baz" => [
-            S::Expr(E::binary(
-                E::Ident("foo"),
-                E::binary(E::Ident("bar"), E::Ident("baz"), BinaryOperator::Multiply),
-                BinaryOperator::Add
-            ))
-        ]);
+        insta::assert_yaml_snapshot!(test_parse!("foo + bar * baz"));
     }
 
     #[test]
     fn test_all_compound_assignments() {
-        test_parse!("x += 1; y -= 2; z *= 3; w /= 4" => [
-            S::Assignment {
-                declaration: true,
-                lhs: "x",
-                rhs: E::binary(E::Ident("x"), E::Integer(1), BinaryOperator::Add)
-            },
-            S::Assignment {
-                declaration: true,
-                lhs: "y",
-                rhs: E::binary(E::Ident("y"), E::Integer(2), BinaryOperator::Subtract)
-            },
-            S::Assignment {
-                declaration: true,
-                lhs: "z",
-                rhs: E::binary(E::Ident("z"), E::Integer(3), BinaryOperator::Multiply)
-            },
-            S::Assignment {
-                declaration: true,
-                lhs: "w",
-                rhs: E::binary(E::Ident("w"), E::Integer(4), BinaryOperator::Divide)
-            }
-        ]);
+        insta::assert_yaml_snapshot!(test_parse!("x += 1; y -= 2; z *= 3; w /= 4"));
     }
 
     #[test]
     fn test_deeply_nested_parens() {
-        test_parse!("((1 + 2) * (3 + 4))" => [
-            S::Expr(E::binary(
-                E::binary(E::Integer(1), E::Integer(2), BinaryOperator::Add),
-                E::binary(E::Integer(3), E::Integer(4), BinaryOperator::Add),
-                BinaryOperator::Multiply
-            ))
-        ]);
+        insta::assert_yaml_snapshot!(test_parse!("((1 + 2) * (3 + 4))"));
     }
 
     #[test]
     fn test_trailing_semicolons() {
-        test_parse!("1; 2; 3;" => [
-            S::Expr(E::Integer(1)),
-            S::Expr(E::Integer(2)),
-            S::Expr(E::Integer(3))
-        ]);
+        insta::assert_yaml_snapshot!(test_parse!("1; 2; 3;"));
+    }
+
+    #[test]
+    fn test_block_expr_no_semicolon() {
+        // Block expression without trailing semicolon - should work
+        insta::assert_yaml_snapshot!(test_parse!("let x = { 1 + 2 };"));
+    }
+
+    #[test]
+    fn test_block_expr_standalone() {
+        // Standalone block with final expression (no semicolon inside)
+        insta::assert_yaml_snapshot!(test_parse!("{ 1 + 2 }"));
+    }
+
+    #[test]
+    fn test_block_expr_multiple_stmts() {
+        // Block with multiple statements and final expression
+        insta::assert_yaml_snapshot!(test_parse!("let x = { let y = 1; let z = 2; y + z };"));
+    }
+
+    #[test]
+    fn test_block_expr_with_semicolon_returns_unit() {
+        // Block where final statement has semicolon
+        insta::assert_yaml_snapshot!(test_parse!("let x = { 1 + 2; };"));
     }
 }

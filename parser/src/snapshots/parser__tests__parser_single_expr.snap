@@ -1,0 +1,11 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"1 +   101  \")"
+---
+- Expr:
+    Binary:
+      a:
+        Integer: 1
+      b:
+        Integer: 101
+      operator: Add

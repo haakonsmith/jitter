@@ -35,10 +35,14 @@ pub enum Token<'a> {
     Let,
     #[token("for")]
     For,
+    #[token("break")]
+    Break,
     #[token("in")]
     In,
     #[token("while")]
     While,
+    #[token("loop")]
+    Loop,
     #[token(";")]
     Semicolon,
 
@@ -77,10 +81,12 @@ impl Display for Token<'_> {
             Token::Multiply => write!(f, "*"),
             Token::Let => write!(f, "let"),
             Token::For => write!(f, "for"),
+            Token::Break => write!(f, "break"),
             Token::HalfOpenRange => write!(f, "..<"),
             Token::ClosedRange => write!(f, "..."),
             Token::In => write!(f, "in"),
             Token::While => write!(f, "while"),
+            Token::Loop => write!(f, "loop"),
             Token::Semicolon => write!(f, ";"),
             Token::LParen => write!(f, "("),
             Token::RParen => write!(f, ")"),

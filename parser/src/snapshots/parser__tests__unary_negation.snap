@@ -1,0 +1,12 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"--5\")"
+---
+- Expr:
+    Unary:
+      a:
+        Unary:
+          a:
+            Integer: 5
+          operator: Negate
+      operator: Negate

@@ -14,6 +14,7 @@ parser = { path = "./parser" }
 interpreter = { path = "./interpreter" }
 ariadne = "0.6.0"
 
+
 [dependencies]
 assembler = { workspace = true }
 lexer = { workspace = true }
@@ -23,6 +24,7 @@ bitfield-struct = "0.10.1"
 # dynasmrt = "3.0.1"
 dynasmrt = { git = "https://github.com/recmo/dynasm-rs", branch = "recmo/macos-cachelines" }
 thiserror = "2.0.11"
+
 
 
 # [patch.crates-io]

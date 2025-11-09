@@ -1,0 +1,36 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"let a = 5; a; a += 10; while a { a -= 1 }\")"
+---
+- Assignment:
+    lhs: a
+    rhs:
+      Integer: 5
+    declaration: true
+- Expr:
+    Ident: a
+- Assignment:
+    lhs: a
+    rhs:
+      Binary:
+        a:
+          Ident: a
+        b:
+          Integer: 10
+        operator: Add
+    declaration: false
+- Expr:
+    While:
+      condition:
+        Ident: a
+      body:
+        - Assignment:
+            lhs: a
+            rhs:
+              Binary:
+                a:
+                  Ident: a
+                b:
+                  Integer: 1
+                operator: Subtract
+            declaration: false

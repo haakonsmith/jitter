@@ -6,6 +6,17 @@ edition = "2024"
 
 [dependencies]
 parser = { path = "../parser" }
+serde = { version = "1.0.228", optional = true , features = ["derive"] }
 thiserror = "2.0.12"
 
 [features]
+default = ["serde"]
+serde = ["dep:serde"]
+
+[profile.dev.package]
+insta.opt-level = 3
+similar.opt-level = 3
+
+
+[dev-dependencies]
+insta = { version = "1.43.2", features = ["ron"] }

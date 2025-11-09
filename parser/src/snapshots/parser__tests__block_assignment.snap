@@ -1,0 +1,26 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"let x = {let x = 1; x+=1; x }\")"
+---
+- Assignment:
+    lhs: x
+    rhs:
+      Block:
+        - Assignment:
+            lhs: x
+            rhs:
+              Integer: 1
+            declaration: true
+        - Assignment:
+            lhs: x
+            rhs:
+              Binary:
+                a:
+                  Ident: x
+                b:
+                  Integer: 1
+                operator: Add
+            declaration: false
+        - Expr:
+            Ident: x
+    declaration: true
