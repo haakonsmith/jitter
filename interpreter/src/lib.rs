@@ -6,7 +6,7 @@ use parser::{BinaryOperator, Expr, Stmt, UnaryOperator};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, thiserror::Error, PartialEq, Eq)]
+#[derive(Debug, thiserror::Error, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum WalkingError<'a> {
     #[error("Unexpected expression {0:?}")]
@@ -26,11 +26,12 @@ pub enum WalkingError<'a> {
     InvalidDataType(String),
 }
 
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum ExprValue {
     #[default]
     Unit,
+    Float(f64),
     Integer(isize),
     Bool(bool),
 }
@@ -41,6 +42,7 @@ impl std::fmt::Display for ExprValue {
             ExprValue::Unit => write!(f, "()"),
             ExprValue::Integer(n) => write!(f, "{n}"),
             ExprValue::Bool(n) => write!(f, "{n}"),
+            ExprValue::Float(x) => write!(f, "{x}"),
         }
     }
 }
@@ -53,7 +55,7 @@ pub enum ControlFlowFlags {
     Break,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct StackVariable {
     value: ExprValue,
@@ -70,7 +72,7 @@ pub enum Symbol<'a> {
     },
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct StackFrame {
     pub label: String,
@@ -276,6 +278,8 @@ impl<'a> Interpreter<'a> {
                 .cloned()
                 .ok_or_else(|| WalkingError::MissingVariable(x))?),
             E::Integer(x) => Ok(EV::Integer(x)),
+            E::Float(x) => Ok(EV::Float(x)),
+
             E::Call(x, args) => {
                 let mut evaled_args = vec![];
                 for arg in args {

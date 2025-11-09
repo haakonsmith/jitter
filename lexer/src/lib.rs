@@ -5,7 +5,7 @@ use std::fmt::Display;
 pub use logos::Logos;
 use logos::Span;
 
-#[derive(Logos, Debug, PartialEq, Clone, Eq, Hash)]
+#[derive(Logos, Debug, PartialEq, Clone)]
 #[logos(skip r"[ \t\n\f]+")] // Ignore this regex pattern between tokens
 pub enum Token<'a> {
     // Tokens can be literal strings, of any length.
@@ -95,6 +95,9 @@ pub enum Token<'a> {
     #[regex("0|([1-9][0-9]*)", |lex| lex.slice().parse::<isize>().ok())]
     Integer(isize),
 
+    #[regex(r"0|([1-9][0-9]*(.[0-9]+)?)", priority = 3, callback = |lex| lex.slice().parse::<f64>().ok())]
+    Float(f64),
+
     #[regex("[a-zA-z_][a-zA-z_0-9]*")]
     Ident(&'a str),
 }
@@ -140,6 +143,7 @@ impl Display for Token<'_> {
             Token::NotEquals => write!(f, "!="),
             Token::If => write!(f, "if"),
             Token::Else => write!(f, "else"),
+            Token::Float(float) => write!(f, "{float}"),
         }
     }
 }
