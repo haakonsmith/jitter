@@ -27,6 +27,25 @@ pub enum Token<'a> {
     Divide,
     #[token("*")]
     Multiply,
+
+    #[token("true")]
+    True,
+    #[token("false")]
+    False,
+
+    #[token("<")]
+    LessThan,
+    #[token(">")]
+    GreaterThan,
+    #[token("<=")]
+    LessThanOrEqual,
+    #[token(">=")]
+    GreaterThanOrEqual,
+    #[token("==")]
+    BoolEquals,
+    #[token("!=")]
+    NotEquals,
+
     #[token("...")]
     ClosedRange,
     #[token("..<")]
@@ -92,6 +111,14 @@ impl Display for Token<'_> {
             Token::RParen => write!(f, ")"),
             Token::Integer(n) => write!(f, "{}", n),
             Token::Ident(s) => write!(f, "{}", s),
+            Token::LessThan => write!(f, "<"),
+            Token::GreaterThan => write!(f, ">"),
+            Token::LessThanOrEqual => write!(f, "<="),
+            Token::GreaterThanOrEqual => write!(f, ">="),
+            Token::True => write!(f, "true"),
+            Token::False => write!(f, "false"),
+            Token::BoolEquals => write!(f, "=="),
+            Token::NotEquals => write!(f, "!="),
         }
     }
 }

@@ -1,0 +1,19 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"while 1 < 2 {}; while 1 {}\")"
+---
+- Expr:
+    While:
+      condition:
+        Binary:
+          a:
+            Integer: 1
+          b:
+            Integer: 2
+          operator: LessThan
+      body: []
+- Expr:
+    While:
+      condition:
+        Integer: 1
+      body: []

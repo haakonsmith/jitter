@@ -8,10 +8,13 @@ use serde::{Deserialize, Serialize};
 pub enum WalkingError<'a> {
     #[error("Unexpected token {0:?}")]
     UnexpectedExpr(Expr<'a>),
-    #[error("Performing this operation on these data types is not supported")]
-    UnsupportedDataTypes,
+    #[error("Performing {1} {0:?} {2} is not supported")]
+    UnsupportedBinaryOperatorDataTypes(BinaryOperator, ExprValue, ExprValue),
     #[error("Variable '{0}' is not defined")]
     MissingVariable(&'a str),
+
+    #[error("Data type was not {0}")]
+    InvalidDataType(String),
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -20,13 +23,15 @@ pub enum ExprValue {
     #[default]
     Unit,
     Integer(isize),
+    Bool(bool),
 }
 
 impl std::fmt::Display for ExprValue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ExprValue::Unit => write!(f, "()"),
-            ExprValue::Integer(n) => write!(f, "{}", n),
+            ExprValue::Integer(n) => write!(f, "{n}"),
+            ExprValue::Bool(n) => write!(f, "{n}"),
         }
     }
 }
@@ -93,13 +98,21 @@ impl Interpreter {
                 let b = self.eval(*b)?;
 
                 match (a, b) {
-                    (EV::Integer(a), EV::Integer(b)) => Ok(EV::Integer(match operator {
-                        BO::Subtract => a - b,
-                        BO::Add => a + b,
-                        BO::Multiply => a * b,
-                        BO::Divide => a / b,
-                    })),
-                    _ => Err(WalkingError::UnsupportedDataTypes),
+                    (EV::Integer(a), EV::Integer(b)) => Ok(match operator {
+                        BO::Subtract => EV::Integer(a - b),
+                        BO::Add => EV::Integer(a + b),
+                        BO::Multiply => EV::Integer(a * b),
+                        BO::Divide => EV::Integer(a / b),
+                        BO::LessThan => EV::Bool(a < b),
+                        BO::LessThanOrEqual => EV::Bool(a <= b),
+                        BO::GreaterThan => EV::Bool(a > b),
+                        BO::GreaterThanOrEqual => EV::Bool(a >= b),
+                        BO::Equals => EV::Bool(a == b),
+                        BO::NotEquals => EV::Bool(a != b),
+                    }),
+                    (a, b) => Err(WalkingError::UnsupportedBinaryOperatorDataTypes(
+                        operator, a, b,
+                    )),
                 }
             }
             E::Block(stmts) => {
@@ -115,6 +128,22 @@ impl Interpreter {
                     break Ok(val);
                 }
             },
+            E::While { condition, body } => loop {
+                let ExprValue::Bool(value) = self.eval(*condition.clone())? else {
+                    return Err(WalkingError::InvalidDataType("Bool".into()));
+                };
+
+                if value != true {
+                    break Ok(EV::Unit);
+                }
+
+                let val = self.interpret(body.clone())?;
+
+                if self.break_flag {
+                    break Ok(val);
+                }
+            },
+
             node => Err(WalkingError::UnexpectedExpr(node.clone())),
         }
     }
@@ -182,7 +211,7 @@ mod tests {
             let res = interpreter.interpret(stmts);
 
             println!("{interpreter:#?}");
-            println!("{res:#?}");
+            println!("{res:?}");
 
             (interpreter, res)
         }};
@@ -217,5 +246,21 @@ mod tests {
             }"
         );
         assert_eq!(res, Ok(ExprValue::Integer(2)));
+
+        let (interpreter, res) = test_interp!("1 < 2");
+        assert_eq!(res, Ok(ExprValue::Bool(true)));
+
+        let (interpreter, res) = test_interp!("1 == 2");
+        assert_eq!(res, Ok(ExprValue::Bool(false)));
+
+        let (interpreter, res) = test_interp!(
+            "
+            let x = 1;
+            while x < 10 {
+                x += 1;
+            }
+            x"
+        );
+        assert_eq!(res, Ok(ExprValue::Integer(10)));
     }
 }

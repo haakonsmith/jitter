@@ -17,12 +17,19 @@ pub enum BinaryOperator {
     Add,
     Multiply,
     Divide,
+    LessThan,
+    LessThanOrEqual,
+    GreaterThan,
+    GreaterThanOrEqual,
+    Equals,
+    NotEquals,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum UnaryOperator {
     Negate,
+    Invert,
 }
 
 #[derive(Debug, PartialEq, Clone, Eq)]
@@ -123,9 +130,22 @@ where
             |lhs, (op, rhs)| Expr::binary(lhs, rhs, op),
         );
 
+        let comparision = add_subtract.clone().foldl(
+            choice((
+                just(Token::LessThan).to(BinaryOperator::LessThan),
+                just(Token::GreaterThan).to(BinaryOperator::GreaterThan),
+                just(Token::LessThanOrEqual).to(BinaryOperator::LessThanOrEqual),
+                just(Token::GreaterThanOrEqual).to(BinaryOperator::GreaterThanOrEqual),
+                just(Token::BoolEquals).to(BinaryOperator::Equals),
+                just(Token::NotEquals).to(BinaryOperator::NotEquals),
+            ))
+            .then(add_subtract)
+            .repeated(),
+            |lhs, (op, rhs)| Expr::binary(lhs, rhs, op),
+        );
+
         let block = stmt
             .clone()
-            .then_ignore(just(Token::Semicolon))
             .repeated()
             .collect::<Vec<Stmt<'src>>>()
             .then(stmt.clone().or_not())
@@ -139,7 +159,7 @@ where
 
         // While loops
         let while_loop = select! { Token::While }
-            .ignore_then(add_subtract.clone())
+            .ignore_then(comparision.clone())
             .then(block.clone())
             .map(|(condition, body)| Expr::While {
                 condition: Box::new(condition),
@@ -151,7 +171,7 @@ where
             .ignore_then(block.clone())
             .map(Expr::Loop);
 
-        choice((while_loop, loop_expr, block.map(Expr::Block), add_subtract))
+        choice((while_loop, loop_expr, block.map(Expr::Block), comparision))
     })
 }
 
@@ -172,6 +192,7 @@ where
             just(Token::MinusEquals).to(BinaryOperator::Subtract),
         )))
         .then(expr.clone())
+        .then_ignore(just(Token::Semicolon))
         .map(|((lhs, op), rhs)| Stmt::Assignment {
             declaration: false,
             lhs,
@@ -185,6 +206,7 @@ where
         .then(select! { Token::Ident(name) => name })
         .then_ignore(just(Token::Equals))
         .then(expr.clone())
+        .then_ignore(just(Token::Semicolon))
         .map(|((declaration, lhs), rhs)| Stmt::Assignment {
             lhs,
             rhs,
@@ -193,10 +215,13 @@ where
 
     let break_stmt = just(Token::Break)
         .ignore_then(expr.clone().or_not())
+        .then_ignore(just(Token::Semicolon))
         .map(|binding| Stmt::Break { binding });
 
     // Expression as statement
-    let expr_stmt = expr.map(Stmt::Expr);
+    let expr_stmt = expr
+        .map(Stmt::Expr)
+        .then_ignore(just(Token::Semicolon).or_not());
 
     choice((binding, break_stmt, compound_assignment, expr_stmt))
 }
@@ -212,17 +237,14 @@ where
         stmt_parser(expr)
     });
 
-    stmt.clone()
-        .then_ignore(just(Token::Semicolon))
-        .repeated()
-        .collect::<Vec<Stmt<'src>>>()
-        .then(stmt.or_not())
-        .map(|(mut stmts, final_stmt)| {
-            if let Some(final_stmt) = final_stmt {
-                stmts.push(final_stmt);
-            }
-            stmts
-        })
+    stmt.clone().repeated().collect::<Vec<Stmt<'src>>>()
+    // .then(stmt.or_not())
+    // .map(|(mut stmts, final_stmt)| {
+    //     if let Some(final_stmt) = final_stmt {
+    //         stmts.push(final_stmt);
+    //     }
+    //     stmts
+    // })
 }
 
 pub fn parse<'src>(
@@ -298,8 +320,6 @@ pub fn tokenise<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use Expr as E;
-    use Stmt as S;
 
     // Source - https://stackoverflow.com/a
     // Posted by Veedrac, modified by community. See post 'Timeline' for change history
@@ -356,12 +376,12 @@ mod tests {
 
     #[test]
     fn test_block_assignment() {
-        insta::assert_yaml_snapshot!(test_parse!("let x = {let x = 1; x+=1; x }"));
+        insta::assert_yaml_snapshot!(test_parse!("let x = {let x = 1; x+=1; x };"));
     }
 
     #[test]
     fn test_loop_expr() {
-        insta::assert_yaml_snapshot!(test_parse!("while 1 { let x = 1 }"));
+        insta::assert_yaml_snapshot!(test_parse!("while 1 { let x = 1; }"));
 
         insta::assert_yaml_snapshot!(test_parse!("let x = while 1 {}; while 1 {}"));
 
@@ -386,6 +406,7 @@ mod tests {
     #[test]
     fn test_parser_multi_while() {
         insta::assert_yaml_snapshot!(test_parse!("while 1 {}; while 1 {}"));
+        insta::assert_yaml_snapshot!(test_parse!("while 1 < 2 {}; while 1 {}"));
     }
 
     #[test]
@@ -396,7 +417,7 @@ mod tests {
             let y = 1;
             x + y;
             x += y;
-            x += 1"
+            x += 1;"
         ));
     }
 
@@ -441,17 +462,24 @@ mod tests {
 
     #[test]
     fn test_nested_while_loops() {
-        insta::assert_yaml_snapshot!(test_parse!("while 1 { while 2 { let x = 3 } }"));
+        insta::assert_yaml_snapshot!(test_parse!("while 1 { while 2 { let x = 3; } }"));
     }
 
     #[test]
     fn test_while_with_complex_condition() {
-        insta::assert_yaml_snapshot!(test_parse!("while x + 1 { y *= 2 }"));
+        insta::assert_yaml_snapshot!(test_parse!("while x + 1 { y *= 2; }"));
+        insta::assert_yaml_snapshot!(test_parse!(
+            "let x = 1;
+        while x < 10 {
+            x += 1;
+        }
+        x"
+        ));
     }
 
     #[test]
     fn test_mixed_statements() {
-        insta::assert_yaml_snapshot!(test_parse!("let a = 5; a; a += 10; while a { a -= 1 }"));
+        insta::assert_yaml_snapshot!(test_parse!("let a = 5; a; a += 10; while a { a -= 1; }"));
     }
 
     #[test]
@@ -461,7 +489,7 @@ mod tests {
 
     #[test]
     fn test_all_compound_assignments() {
-        insta::assert_yaml_snapshot!(test_parse!("x += 1; y -= 2; z *= 3; w /= 4"));
+        insta::assert_yaml_snapshot!(test_parse!("x += 1; y -= 2; z *= 3; w /= 4;"));
     }
 
     #[test]
