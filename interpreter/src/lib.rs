@@ -52,9 +52,9 @@ pub struct StackVariable {
 #[derive(Debug, Default)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Interpreter {
-    variables: Vec<StackVariable>,
-    scope_depth: usize,
-    break_flag: bool,
+    pub variables: Vec<StackVariable>,
+    pub scope_depth: usize,
+    pub break_flag: bool,
     // scope_stack: Vec<Scope>,
 }
 

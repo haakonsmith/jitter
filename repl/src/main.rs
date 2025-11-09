@@ -36,8 +36,18 @@ pub fn main() -> color_eyre::Result<()> {
     let reader = BufReader::new(args.input.into_reader()?).lines();
     let mut interpreter = Interpreter::default();
 
+    let mut history = vec![];
+
     for line in reader {
         let line = line?;
+
+        history.push(line.clone());
+
+        if line == "@vars" {
+            println!("{:#?}", interpreter.variables);
+            prompt()?;
+            continue;
+        }
 
         let tokens = match parser::tokenise(&line) {
             Ok(tokens) => tokens,
