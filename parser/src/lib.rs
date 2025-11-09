@@ -7,7 +7,7 @@ use chumsky::{
 pub use lexer;
 use lexer::{Token, TokenisationError};
 
-#[derive(Debug, PartialEq, Clone, Copy)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum BinaryOperator {
     Subtract,
     Add,
@@ -15,12 +15,12 @@ pub enum BinaryOperator {
     Divide,
 }
 
-#[derive(Debug, PartialEq, Clone, Copy)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy)]
 pub enum UnaryOperator {
     Negate,
 }
 
-#[derive(Debug, PartialEq, Clone)]
+#[derive(Debug, PartialEq, Clone, Eq)]
 pub enum Expr<'a> {
     While {
         condition: Box<Expr<'a>>,
@@ -41,10 +41,14 @@ pub enum Expr<'a> {
     },
 }
 
-#[derive(Debug, PartialEq, Clone)]
+#[derive(Debug, PartialEq, Eq, Clone)]
 pub enum Stmt<'a> {
     Expr(Expr<'a>),
-    Assignment { lhs: &'a str, rhs: Expr<'a> },
+    Assignment {
+        lhs: &'a str,
+        rhs: Expr<'a>,
+        declaration: bool,
+    },
 }
 
 impl<'a> Expr<'a> {
@@ -148,21 +152,28 @@ where
         )))
         .then(expr.clone())
         .map(|((lhs, op), rhs)| Stmt::Assignment {
+            declaration: false,
             lhs,
             rhs: Expr::binary(Expr::Ident(lhs), rhs, op),
         });
 
     // Let binding: let x = 1
-    let let_binding = select! { Token::Let }
-        .ignore_then(select! { Token::Ident(name) => name })
+    let binding = just(Token::Let)
+        .or_not()
+        .map(|e| e.is_some())
+        .then(select! { Token::Ident(name) => name })
         .then_ignore(just(Token::Equals))
         .then(expr.clone())
-        .map(|(lhs, rhs)| Stmt::Assignment { lhs, rhs });
+        .map(|((declaration, lhs), rhs)| Stmt::Assignment {
+            lhs,
+            rhs,
+            declaration,
+        });
 
     // Expression as statement
     let expr_stmt = expr.map(Stmt::Expr);
 
-    choice((compound_assignment, expr_stmt, let_binding))
+    choice((binding, compound_assignment, expr_stmt))
 }
 
 /// Parses a block of semicolon-separated statements
@@ -297,9 +308,9 @@ mod tests {
 
     #[test]
     fn test_parser_single_expr() {
-        test_parse!("1 +   101  " => vec![Stmt::Expr(Expr::binary(
-                Expr::Integer(1),
-                Expr::Integer(101),
+        test_parse!("1 +   101  " => [S::Expr(E::binary(
+                E::Integer(1),
+                E::Integer(101),
                 BinaryOperator::Add
             ))]
         );
@@ -307,38 +318,54 @@ mod tests {
 
     #[test]
     fn test_parser_assignment() {
-        test_parse!("let x = 1;" => vec![
-            Stmt::Assignment {
+        test_parse!("let x = 1;" => [
+            S::Assignment {
+                declaration: true,
                 lhs: "x",
-                rhs: Expr::Integer(1)
+                rhs: E::Integer(1)
             }
         ]);
     }
 
     #[test]
     fn test_block_assignment() {
-        test_parse!("let x = {let x = 1; x+=1; x }" => vec![
-            Stmt::Assignment {
+        test_parse!("let x = {let x = 1; x+=1; x }" => [
+            S::Assignment {
+                declaration: true,
                 lhs: "x",
-                rhs: Expr::Block(vec![])
+                rhs: E::Block(vec![
+                    S::Assignment {
+                        declaration: true,
+                        lhs: "x",
+                        rhs: E::Integer(1)
+                    },
+                    S::Assignment {
+                        declaration: true,
+                        lhs: "x",
+                        rhs: E::binary(E::Ident("x"), E::Integer(1), BinaryOperator::Add)
+                    },
+                    S::Expr(E::Ident("x"))
+                ])
             }
         ]);
     }
 
     #[test]
     fn test_loop_expr() {
-        test_parse!("while 1 { let x = 1 }" => vec![
-            Stmt::Expr(Expr::While {
-                condition: Box::new(Expr::Integer(1)),
-                body: Box::new(Expr::Block(vec![Stmt::Assignment {
+        test_parse!("while 1 { let x = 1 }" => [
+            S::Expr(E::While {
+                condition: Box::new(E::Integer(1)),
+                body: Box::new(E::Block(vec![S::Assignment {
+                    declaration: true,
                     lhs: "x",
-                    rhs: Expr::Integer(1)
+                    rhs: E::Integer(1)
                 }]))
             })
         ]);
 
-        test_parse!("let x = while 1 {}; while 1 {}" => vec![
+        test_parse!("let x = while 1 {}; while 1 {}" => [
                 S::Assignment {
+                    declaration: true,
                     lhs: "x",
                     rhs: E::While {
                         condition: Box::new(E::Integer(1)),
@@ -355,52 +382,50 @@ mod tests {
 
     #[test]
     fn test_parser_multi_while() {
-        test_parse!("while 1 {}; while 1 {}" => vec![
-            Stmt::Expr(Expr::While {
-                condition: Box::new(Expr::Integer(1)),
-                body: Box::new(Expr::Block(vec![]))
+        test_parse!("while 1 {}; while 1 {}" => [
+            S::Expr(E::While {
+                condition: Box::new(E::Integer(1)),
+                body: Box::new(E::Block(vec![]))
             }),
-            Stmt::Expr(Expr::While {
-                condition: Box::new(Expr::Integer(1)),
-                body: Box::new(Expr::Block(vec![]))
+            S::Expr(E::While {
+                condition: Box::new(E::Integer(1)),
+                body: Box::new(E::Block(vec![]))
             }),
         ]);
     }
 
     #[test]
     fn test_parser_multi_assignment() {
-        let tokens = tokenise(
+        test_parse!(
             "let x = 1;
             let y = 1;
             x + y;
             x += y;
-            x += 1",
-        )
-        .unwrap();
-
-        assert_eq!(
-            parse(tokens).unwrap(),
-            vec![
-                Stmt::Assignment {
+            x += 1" => vec![
+                S::Assignment {
+                    declaration: true,
                     lhs: "x",
-                    rhs: Expr::Integer(1)
+                    rhs: E::Integer(1)
                 },
-                Stmt::Assignment {
+                S::Assignment {
+                    declaration: true,
                     lhs: "y",
-                    rhs: Expr::Integer(1)
+                    rhs: E::Integer(1)
                 },
-                Stmt::Expr(Expr::binary(
-                    Expr::Ident("x"),
-                    Expr::Ident("y"),
+                S::Expr(E::binary(
+                    E::Ident("x"),
+                    E::Ident("y"),
                     BinaryOperator::Add
                 )),
-                Stmt::Assignment {
+                S::Assignment {
+                    declaration: true,
                     lhs: "x",
-                    rhs: Expr::binary(Expr::Ident("x"), Expr::Ident("y"), BinaryOperator::Add)
+                    rhs: E::binary(E::Ident("x"), E::Ident("y"), BinaryOperator::Add)
                 },
-                Stmt::Assignment {
+                S::Assignment {
+                    declaration: true,
                     lhs: "x",
-                    rhs: Expr::binary(Expr::Ident("x"), Expr::Integer(1), BinaryOperator::Add)
+                    rhs: E::binary(E::Ident("x"), E::Integer(1), BinaryOperator::Add)
                 },
             ]
         );
@@ -433,12 +458,169 @@ mod tests {
 
     #[test]
     fn test_parser_nested_expr_subtract() {
-        test_parse!("1 + 2 -   101  " => vec![
-            Stmt::Expr(Expr::binary(
-                Expr::binary(Expr::Integer(1), Expr::Integer(2), BinaryOperator::Add),
-                Expr::Integer(101),
+        test_parse!("1 + 2 -   101  " => [
+            S::Expr(E::binary(
+                E::binary(E::Integer(1), E::Integer(2), BinaryOperator::Add),
+                E::Integer(101),
                 BinaryOperator::Subtract
             ))
+        ]);
+    }
+
+    #[test]
+    fn test_parenthesized_expr() {
+        test_parse!("(1 + 2) * 3" => [
+            S::Expr(E::binary(
+                E::binary(E::Integer(1), E::Integer(2), BinaryOperator::Add),
+                E::Integer(3),
+                BinaryOperator::Multiply
+            ))
+        ]);
+    }
+
+    #[test]
+    fn test_unary_negation() {
+        test_parse!("--5" => [
+            S::Expr(E::unary(
+                E::unary(E::Integer(5), UnaryOperator::Negate),
+                UnaryOperator::Negate
+            ))
+        ]);
+    }
+
+    #[test]
+    fn test_complex_arithmetic() {
+        test_parse!("1 + 2 * 3 - 4 / 2" => [
+            S::Expr(E::binary(
+                E::binary(
+                    E::Integer(1),
+                    E::binary(E::Integer(2), E::Integer(3), BinaryOperator::Multiply),
+                    BinaryOperator::Add
+                ),
+                E::binary(E::Integer(4), E::Integer(2), BinaryOperator::Divide),
+                BinaryOperator::Subtract
+            ))
+        ]);
+    }
+
+    #[test]
+    fn test_nested_while_loops() {
+        test_parse!("while 1 { while 2 { let x = 3 } }" => [
+            S::Expr(E::While {
+                condition: Box::new(E::Integer(1)),
+                body: Box::new(E::Block(vec![
+                    S::Expr(E::While {
+                        condition: Box::new(E::Integer(2)),
+                        body: Box::new(E::Block(vec![
+                            S::Assignment {
+                                declaration: true,
+                                lhs: "x",
+                                rhs: E::Integer(3)
+                            }
+                        ]))
+                    })
+                ]))
+            })
+        ]);
+    }
+
+    #[test]
+    fn test_while_with_complex_condition() {
+        test_parse!("while x + 1 { y *= 2 }" => [
+            S::Expr(E::While {
+                condition: Box::new(E::binary(E::Ident("x"), E::Integer(1), BinaryOperator::Add)),
+                body: Box::new(E::Block(vec![
+                    S::Assignment {
+                        declaration: true,
+                        lhs: "y",
+                        rhs: E::binary(E::Ident("y"), E::Integer(2), BinaryOperator::Multiply)
+                    }
+                ]))
+            })
+        ]);
+    }
+
+    #[test]
+    fn test_mixed_statements() {
+        test_parse!("let a = 5; a; a += 10; while a { a -= 1 }" => [
+            S::Assignment {
+                declaration: true,
+                lhs: "a",
+                rhs: E::Integer(5)
+            },
+            S::Expr(E::Ident("a")),
+            S::Assignment {
+                declaration: true,
+                lhs: "a",
+                rhs: E::binary(E::Ident("a"), E::Integer(10), BinaryOperator::Add)
+            },
+            S::Expr(E::While {
+                condition: Box::new(E::Ident("a")),
+                body: Box::new(E::Block(vec![
+                    S::Assignment {
+                        declaration: true,
+                        lhs: "a",
+                        rhs: E::binary(E::Ident("a"), E::Integer(1), BinaryOperator::Subtract)
+                    }
+                ]))
+            })
+        ]);
+    }
+
+    #[test]
+    fn test_identifiers() {
+        test_parse!("foo + bar * baz" => [
+            S::Expr(E::binary(
+                E::Ident("foo"),
+                E::binary(E::Ident("bar"), E::Ident("baz"), BinaryOperator::Multiply),
+                BinaryOperator::Add
+            ))
+        ]);
+    }
+
+    #[test]
+    fn test_all_compound_assignments() {
+        test_parse!("x += 1; y -= 2; z *= 3; w /= 4" => [
+            S::Assignment {
+                declaration: true,
+                lhs: "x",
+                rhs: E::binary(E::Ident("x"), E::Integer(1), BinaryOperator::Add)
+            },
+            S::Assignment {
+                declaration: true,
+                lhs: "y",
+                rhs: E::binary(E::Ident("y"), E::Integer(2), BinaryOperator::Subtract)
+            },
+            S::Assignment {
+                declaration: true,
+                lhs: "z",
+                rhs: E::binary(E::Ident("z"), E::Integer(3), BinaryOperator::Multiply)
+            },
+            S::Assignment {
+                declaration: true,
+                lhs: "w",
+                rhs: E::binary(E::Ident("w"), E::Integer(4), BinaryOperator::Divide)
+            }
+        ]);
+    }
+
+    #[test]
+    fn test_deeply_nested_parens() {
+        test_parse!("((1 + 2) * (3 + 4))" => [
+            S::Expr(E::binary(
+                E::binary(E::Integer(1), E::Integer(2), BinaryOperator::Add),
+                E::binary(E::Integer(3), E::Integer(4), BinaryOperator::Add),
+                BinaryOperator::Multiply
+            ))
+        ]);
+    }
+
+    #[test]
+    fn test_trailing_semicolons() {
+        test_parse!("1; 2; 3;" => [
+            S::Expr(E::Integer(1)),
+            S::Expr(E::Integer(2)),
+            S::Expr(E::Integer(3))
         ]);
     }
 }

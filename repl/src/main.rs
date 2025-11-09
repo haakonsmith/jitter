@@ -3,7 +3,7 @@ use std::io::{BufRead, BufReader, Write as _, stdout};
 use ariadne::{Color, Label, Report, ReportKind, Source};
 use clap::Parser;
 use clap_stdin::FileOrStdin;
-use interpreter::Interpreter;
+use interpreter::{ExprValue, Interpreter};
 
 /// Simple program to greet a person
 #[derive(Parser, Debug)]
@@ -85,8 +85,15 @@ pub fn main() -> color_eyre::Result<()> {
             }
         };
 
-        if let Err(e) = interpreter.interpret(stmts) {
-            println!("{e}");
+        match interpreter.interpret(stmts) {
+            Err(e) => {
+                println!("{e}");
+            }
+            Ok(val) => {
+                if !matches!(val, ExprValue::Unit) {
+                    println!("{val}");
+                }
+            }
         };
 
         prompt()?;
