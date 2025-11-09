@@ -1,0 +1,22 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"fn foo() { 1 } fn bar(x) { x + 1 }\")"
+---
+- FunctionDefinition:
+    name: foo
+    args: []
+    body:
+      - Expr:
+          Integer: 1
+- FunctionDefinition:
+    name: bar
+    args:
+      - x
+    body:
+      - Expr:
+          Binary:
+            a:
+              Ident: x
+            b:
+              Integer: 1
+            operator: Add

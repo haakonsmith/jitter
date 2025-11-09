@@ -3,7 +3,7 @@ use std::io::{BufRead, BufReader, Write as _, stdout};
 use ariadne::{Color, Label, Report, ReportKind, Source};
 use clap::Parser;
 use clap_stdin::FileOrStdin;
-use interpreter::{ExprValue, Interpreter};
+use interpreter::{ExprValue, Interpreter, Symbol};
 
 /// Simple program to greet a person
 #[derive(Parser, Debug)]
@@ -35,6 +35,15 @@ pub fn main() -> color_eyre::Result<()> {
 
     let reader = BufReader::new(args.input.into_reader()?).lines();
     let mut interpreter = Interpreter::default();
+
+    interpreter.symbol_table.insert(
+        "print".to_owned(),
+        Symbol::NativeFunction(Box::new(|args| {
+            println!("{args:?}");
+
+            ExprValue::Unit
+        })),
+    );
 
     let mut history = vec![];
 

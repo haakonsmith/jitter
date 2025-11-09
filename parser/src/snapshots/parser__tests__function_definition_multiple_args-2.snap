@@ -1,0 +1,23 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"fn sum(a, b, c) { a + b + c }\")"
+---
+- FunctionDefinition:
+    name: sum
+    args:
+      - a
+      - b
+      - c
+    body:
+      - Expr:
+          Binary:
+            a:
+              Binary:
+                a:
+                  Ident: a
+                b:
+                  Ident: b
+                operator: Add
+            b:
+              Ident: c
+            operator: Add

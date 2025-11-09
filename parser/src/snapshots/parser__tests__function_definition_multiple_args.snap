@@ -1,0 +1,17 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"fn add(x, y) { x + y }\")"
+---
+- FunctionDefinition:
+    name: add
+    args:
+      - x
+      - y
+    body:
+      - Expr:
+          Binary:
+            a:
+              Ident: x
+            b:
+              Ident: y
+            operator: Add

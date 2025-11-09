@@ -28,10 +28,16 @@ pub enum Token<'a> {
     #[token("*")]
     Multiply,
 
+    #[token("!")]
+    Bang,
+
     #[token("true")]
     True,
     #[token("false")]
     False,
+
+    #[token(",")]
+    Comma,
 
     #[token("<")]
     LessThan,
@@ -67,6 +73,8 @@ pub enum Token<'a> {
     While,
     #[token("loop")]
     Loop,
+    #[token("fn")]
+    Fn,
     #[token(";")]
     Semicolon,
 
@@ -82,7 +90,7 @@ pub enum Token<'a> {
     #[token(")")]
     RParen,
 
-    #[regex("[1-9][0-9]*", |lex| lex.slice().parse::<isize>().ok())]
+    #[regex("0|([1-9][0-9]*)", |lex| lex.slice().parse::<isize>().ok())]
     Integer(isize),
 
     #[regex("[a-zA-z_][a-zA-z_0-9]*")]
@@ -92,6 +100,8 @@ pub enum Token<'a> {
 impl Display for Token<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Token::Fn => write!(f, "fn"),
+            Token::Bang => write!(f, "!"),
             Token::RCurly => write!(f, "}}"),
             Token::LCurly => write!(f, "{{"),
             Token::AddEquals => write!(f, "+="),
@@ -120,6 +130,7 @@ impl Display for Token<'_> {
             Token::GreaterThan => write!(f, ">"),
             Token::LessThanOrEqual => write!(f, "<="),
             Token::GreaterThanOrEqual => write!(f, ">="),
+            Token::Comma => write!(f, ","),
             Token::True => write!(f, "true"),
             Token::False => write!(f, "false"),
             Token::BoolEquals => write!(f, "=="),

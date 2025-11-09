@@ -39,6 +39,7 @@ pub enum Expr<'a> {
         condition: Box<Expr<'a>>,
         body: Vec<Stmt<'a>>,
     },
+    Call(&'a str, Vec<Expr<'a>>),
     Loop(Vec<Stmt<'a>>),
     Block(Vec<Stmt<'a>>),
     Ident(&'a str),
@@ -66,6 +67,11 @@ pub enum Stmt<'a> {
     Expr(Expr<'a>),
     Break {
         binding: Option<Expr<'a>>,
+    },
+    FunctionDefinition {
+        name: &'a str,
+        args: Vec<&'a str>,
+        body: Vec<Stmt<'a>>,
     },
     Assignment {
         lhs: &'a str,
@@ -104,19 +110,32 @@ where
         let atom = choice((
             expr.clone()
                 .delimited_by(just(Token::LParen), just(Token::RParen)),
-            select! {
-                Token::Integer(n) => Expr::Integer(n),
-                Token::Ident(n) => Expr::Ident(n),
-                Token::True => Expr::Bool(true),
-                Token::False => Expr::Bool(false),
-            },
+            choice((
+                select! { Token::Ident(n) => n }
+                    .then(
+                        expr.clone()
+                            .separated_by(just(Token::Comma))
+                            .collect()
+                            .delimited_by(just(Token::LParen), just(Token::RParen)),
+                    )
+                    .map(|(ident, args)| Expr::Call(ident, args)),
+                select! {
+                    Token::Integer(n) => Expr::Integer(n),
+                    Token::Ident(n) => Expr::Ident(n),
+                    Token::True => Expr::Bool(true),
+                    Token::False => Expr::Bool(false),
+                },
+            )),
         ));
 
         // Unary negation
-        let unary = choice((just(Token::Minus).to(UnaryOperator::Negate),))
-            .repeated()
-            .foldr(atom, |_op, rhs| Expr::unary(rhs, UnaryOperator::Negate))
-            .boxed();
+        let unary = choice((
+            just(Token::Minus).to(UnaryOperator::Negate),
+            just(Token::Bang).to(UnaryOperator::Invert),
+        ))
+        .repeated()
+        .foldr(atom, |op, rhs| Expr::unary(rhs, op))
+        .boxed();
 
         // Binary operators with precedence
         let multiply_divide = unary
@@ -166,13 +185,6 @@ where
             .clone()
             .repeated()
             .collect::<Vec<Stmt<'src>>>()
-            .then(stmt.clone().or_not())
-            .map(|(mut stmts, final_stmt)| {
-                if let Some(final_stmt) = final_stmt {
-                    stmts.push(final_stmt);
-                }
-                stmts
-            })
             .delimited_by(just(Token::LCurly), just(Token::RCurly))
             .boxed();
 
@@ -214,12 +226,14 @@ where
 }
 
 /// Builds a statement parser from an expression parser
-fn stmt_parser<'tokens, 'src: 'tokens, I, E>(
+fn stmt_parser<'tokens, 'src: 'tokens, I, E, S>(
     expr: E,
+    stmt: S,
 ) -> impl Parser<'tokens, I, Stmt<'src>, extra::Err<Rich<'tokens, Token<'src>>>> + Clone
 where
     I: ValueInput<'tokens, Token = Token<'src>, Span = SimpleSpan> + 'tokens,
     E: Parser<'tokens, I, Expr<'src>, extra::Err<Rich<'tokens, Token<'src>>>> + Clone + 'tokens,
+    S: Parser<'tokens, I, Stmt<'src>, extra::Err<Rich<'tokens, Token<'src>>>> + Clone + 'tokens,
 {
     // Compound assignment: x += 1, x *= 2, etc.
     let compound_assignment = select! { Token::Ident(name) => name }
@@ -253,6 +267,23 @@ where
         })
         .boxed();
 
+    let function = just(Token::Fn)
+        .ignore_then(select! { Token::Ident(id) => id })
+        .then(
+            select! { Token::Ident(id) => id }
+                .separated_by(just(Token::Comma))
+                .collect()
+                .delimited_by(just(Token::LParen), just(Token::RParen)),
+        )
+        .then(
+            stmt.clone()
+                .repeated()
+                .collect::<Vec<Stmt<'src>>>()
+                .delimited_by(just(Token::LCurly), just(Token::RCurly)),
+        )
+        .map(|((name, args), body)| Stmt::FunctionDefinition { name, args, body })
+        .boxed();
+
     let break_stmt = just(Token::Break)
         .ignore_then(expr.clone().or_not())
         .then_ignore(just(Token::Semicolon))
@@ -265,7 +296,13 @@ where
         .then_ignore(just(Token::Semicolon).or_not())
         .boxed();
 
-    choice((binding, break_stmt, compound_assignment, expr_stmt))
+    choice((
+        function,
+        binding,
+        break_stmt,
+        compound_assignment,
+        expr_stmt,
+    ))
 }
 
 /// Parses a block of semicolon-separated statements
@@ -276,7 +313,7 @@ where
 {
     let stmt = recursive(|stmt| {
         let expr = expr_parser(stmt.clone());
-        stmt_parser(expr)
+        stmt_parser(expr, stmt.clone())
     });
 
     stmt.clone().repeated().collect::<Vec<Stmt<'src>>>().boxed()
@@ -573,5 +610,50 @@ mod tests {
         // Block where final statement has semicolon
         insta::assert_yaml_snapshot!(test_parse!("if true { 1 }"));
         insta::assert_yaml_snapshot!(test_parse!("if true { 1 } else { 2 }"));
+    }
+
+    #[test]
+    fn test_function_definition_no_args() {
+        // Simple function with no arguments
+        insta::assert_yaml_snapshot!(test_parse!("fn foo() { 1 }"));
+    }
+
+    #[test]
+    fn test_function_definition_one_arg() {
+        // Function with one argument
+        insta::assert_yaml_snapshot!(test_parse!("fn add_one(x) { x + 1 }"));
+    }
+
+    #[test]
+    fn test_function_definition_multiple_args() {
+        // Function with multiple arguments
+        insta::assert_yaml_snapshot!(test_parse!("fn add(x, y) { x + y }"));
+        insta::assert_yaml_snapshot!(test_parse!("fn sum(a, b, c) { a + b + c }"));
+    }
+
+    #[test]
+    fn test_function_definition_with_statements() {
+        // Function with multiple statements in body
+        insta::assert_yaml_snapshot!(test_parse!("fn compute(x) { let y = x + 1; y * 2 }"));
+    }
+
+    #[test]
+    fn test_function_definition_complex_body() {
+        // Function with control flow and assignments
+        insta::assert_yaml_snapshot!(test_parse!(
+            "fn factorial(n) { let result = 1; while n > 0 { result *= n; n -= 1; } result }"
+        ));
+    }
+
+    #[test]
+    fn test_multiple_function_definitions() {
+        // Multiple function definitions
+        insta::assert_yaml_snapshot!(test_parse!("fn foo() { 1 } fn bar(x) { x + 1 }"));
+    }
+
+    #[test]
+    fn test_function_with_if_statement() {
+        // Function containing if statement
+        insta::assert_yaml_snapshot!(test_parse!("fn max(a, b) { if a > b { a } else { b } }"));
     }
 }

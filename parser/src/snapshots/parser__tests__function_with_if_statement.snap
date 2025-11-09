@@ -1,0 +1,25 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"fn max(a, b) { if a > b { a } else { b } }\")"
+---
+- FunctionDefinition:
+    name: max
+    args:
+      - a
+      - b
+    body:
+      - Expr:
+          If:
+            condition:
+              Binary:
+                a:
+                  Ident: a
+                b:
+                  Ident: b
+                operator: GreaterThan
+            then_branch:
+              - Expr:
+                  Ident: a
+            else_branch:
+              - Expr:
+                  Ident: b

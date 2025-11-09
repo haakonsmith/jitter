@@ -1,4 +1,6 @@
-use parser::{BinaryOperator, Expr, Stmt};
+use std::{collections::HashMap, fmt};
+
+use parser::{BinaryOperator, Expr, Stmt, UnaryOperator};
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -6,12 +8,18 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum WalkingError<'a> {
-    #[error("Unexpected token {0:?}")]
+    #[error("Unexpected expression {0:?}")]
     UnexpectedExpr(Expr<'a>),
     #[error("Performing {1} {0:?} {2} is not supported")]
     UnsupportedBinaryOperatorDataTypes(BinaryOperator, ExprValue, ExprValue),
+    #[error("Performing {1} {0:?} is not supported")]
+    UnsupportedUnaryOperatorDataTypes(UnaryOperator, ExprValue),
     #[error("Variable '{0}' is not defined")]
     MissingVariable(&'a str),
+    #[error("Symbol '{0}' is not defined")]
+    MissingSymbol(&'a str),
+    #[error("Expected {0} args, got {1}")]
+    ArgumentCountMismatch(usize, usize),
 
     #[error("Data type was not {0}")]
     InvalidDataType(String),
@@ -44,21 +52,128 @@ pub struct StackVariable {
     scope_depth: usize,
 }
 
-#[derive(Debug, Default)]
+pub enum Symbol<'a> {
+    NativeFunction(Box<dyn Fn(Vec<ExprValue>) -> ExprValue>),
+
+    InterpFunction {
+        args: Vec<&'a str>,
+        body: Vec<Stmt<'a>>,
+    },
+}
+
+#[derive(Debug)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-pub struct Interpreter {
+pub struct StackFrame {
+    pub label: String,
     pub variables: Vec<StackVariable>,
+}
+
+#[derive(Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub struct Interpreter<'a> {
+    // pub variables: Vec<StackVariable>,
+    pub stack_frames: Vec<StackFrame>,
+    #[serde(skip)]
+    pub symbol_table: HashMap<String, Symbol<'a>>,
     pub scope_depth: usize,
     pub break_flag: bool,
 }
 
-impl Interpreter {
+impl fmt::Debug for Interpreter<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> Result<(), fmt::Error> {
+        #[derive(Debug)]
+        #[allow(dead_code)]
+        struct InnerInterpreter<'a> {
+            // variables: &'a Vec<StackVariable>,
+            stack_frames: &'a Vec<StackFrame>,
+            scope_depth: &'a usize,
+            break_flag: &'a bool,
+        }
+
+        let Self {
+            // variables,
+            scope_depth,
+            break_flag,
+            stack_frames,
+            symbol_table: _,
+        } = self;
+
+        // per Chayim Friedman’s suggestion
+        fmt::Debug::fmt(
+            &InnerInterpreter {
+                // variables,
+                scope_depth,
+                break_flag,
+                stack_frames,
+            },
+            f,
+        )
+    }
+}
+
+impl<'a> Interpreter<'a> {
+    fn call_symbol(
+        &mut self,
+        symbol: &'a str,
+        args: Vec<ExprValue>,
+    ) -> Result<ExprValue, WalkingError<'a>> {
+        let symbol_obj = self
+            .symbol_table
+            .get(symbol)
+            .ok_or_else(|| WalkingError::MissingSymbol(symbol))?;
+
+        match symbol_obj {
+            Symbol::NativeFunction(pointer) => Ok(pointer(args)),
+            Symbol::InterpFunction {
+                args: arg_labels,
+                body,
+            } => {
+                let arg_labels = arg_labels.clone();
+                let body = body.clone();
+
+                if arg_labels.len() != args.len() {
+                    return Err(WalkingError::ArgumentCountMismatch(
+                        arg_labels.len(),
+                        args.len(),
+                    ));
+                }
+
+                self.in_stack_frame(symbol.to_owned(), |this| {
+                    for (arg, label) in args.into_iter().zip(arg_labels) {
+                        this.declare((*label).to_owned(), arg);
+                    }
+
+                    this.interpret(body)
+                })
+            }
+        }
+    }
+
+    fn push_stack_frame(&mut self, label: String) {
+        if self.stack_frames.len() > 100 {
+            panic!("Stack overflow!")
+        }
+
+        self.stack_frames.push(StackFrame {
+            label,
+            variables: vec![],
+        });
+    }
+
+    fn pop_stack_frame(&mut self) {
+        self.stack_frames.pop();
+    }
+
     fn push_scope(&mut self) {
         self.scope_depth += 1;
     }
 
     fn pop_scope(&mut self) {
-        let index = self.variables.iter().enumerate().find_map(|(i, v)| {
+        let Some(frame) = self.stack_frames.last_mut() else {
+            return;
+        };
+
+        let index = frame.variables.iter().enumerate().find_map(|(i, v)| {
             if v.scope_depth == self.scope_depth {
                 Some(i)
             } else {
@@ -67,37 +182,105 @@ impl Interpreter {
         });
 
         if let Some(index) = index {
-            self.variables.drain(index..);
+            frame.variables.drain(index..);
         }
 
         self.scope_depth -= 1;
     }
 
-    fn interpret_in_scope<'a>(
+    fn in_stack_frame(
         &mut self,
-        stmts: impl IntoIterator<Item = Stmt<'a>>,
+        label: String,
+        callback: impl FnOnce(&mut Self) -> Result<ExprValue, WalkingError<'a>>,
+    ) -> Result<ExprValue, WalkingError<'a>> {
+        self.push_stack_frame(label);
+        let res = callback(self);
+        self.pop_stack_frame();
+        res
+    }
+
+    fn in_scope(
+        &mut self,
+        callback: impl FnOnce(&mut Self) -> Result<ExprValue, WalkingError<'a>>,
     ) -> Result<ExprValue, WalkingError<'a>> {
         self.push_scope();
-        let res = self.interpret(stmts);
+        let res = callback(self);
         self.pop_scope();
         res
     }
 
-    fn eval<'a>(&mut self, expr: Expr<'a>) -> Result<ExprValue, WalkingError<'a>> {
+    fn interpret_in_scope(
+        &mut self,
+        stmts: impl IntoIterator<Item = Stmt<'a>>,
+    ) -> Result<ExprValue, WalkingError<'a>> {
+        self.in_scope(|this| this.interpret(stmts))
+    }
+
+    pub fn lookup(&self, name: &str) -> Option<&ExprValue> {
+        // Search backward - finds most recent (handles shadowing)
+        self.stack_frames
+            .last()?
+            .variables
+            .iter()
+            .rev()
+            .find(|var| var.name == name)
+            .map(|var| &var.value)
+    }
+
+    pub fn assign(&mut self, name: &'a str, value: ExprValue) -> Result<(), WalkingError<'a>> {
+        let var = self
+            .stack_frames
+            .last_mut()
+            .and_then(|e| e.variables.iter_mut().rev().find(|var| var.name == name))
+            .ok_or_else(|| WalkingError::MissingVariable(name))?;
+
+        var.value = value;
+
+        Ok(())
+    }
+
+    pub fn declare(&mut self, name: String, value: ExprValue) {
+        let Some(frame) = self.stack_frames.last_mut() else {
+            println!("Warning missing stack frame, failed to declare");
+            return;
+        };
+
+        frame.variables.push(StackVariable {
+            value,
+            name,
+            scope_depth: self.scope_depth,
+        });
+    }
+
+    fn eval(&mut self, expr: Expr<'a>) -> Result<ExprValue, WalkingError<'a>> {
         use BinaryOperator as BO;
         use Expr as E;
         use ExprValue as EV;
 
         match expr {
             E::Ident(x) => Ok(self
-                .variables
-                .iter()
-                .find(|var| var.name == x)
-                .map(|e| &e.value)
+                .lookup(x)
                 .cloned()
                 .ok_or_else(|| WalkingError::MissingVariable(x))?),
             E::Integer(x) => Ok(EV::Integer(x)),
+            E::Call(x, args) => {
+                let mut evaled_args = vec![];
+                for arg in args {
+                    evaled_args.push(self.eval(arg)?);
+                }
+
+                self.call_symbol(x, evaled_args)
+            }
             E::Bool(x) => Ok(EV::Bool(x)),
+            E::Unary { a, operator } => {
+                let a = self.eval(*a)?;
+
+                match a {
+                    EV::Integer(x) => Ok(EV::Integer(-x)),
+                    EV::Bool(x) => Ok(EV::Bool(!x)),
+                    a => Err(WalkingError::UnsupportedUnaryOperatorDataTypes(operator, a)),
+                }
+            }
             E::Binary { a, b, operator } => {
                 let a = self.eval(*a)?;
                 let b = self.eval(*b)?;
@@ -162,11 +345,10 @@ impl Interpreter {
                     Ok(ExprValue::Unit)
                 }
             }
-            node => Err(WalkingError::UnexpectedExpr(node.clone())),
         }
     }
 
-    pub fn interpret<'a>(
+    pub fn interpret(
         &mut self,
         stmts: impl IntoIterator<Item = Stmt<'a>>,
     ) -> Result<ExprValue, WalkingError<'a>> {
@@ -190,20 +372,14 @@ impl Interpreter {
                     let rhs = self.eval(rhs)?;
 
                     if declaration {
-                        self.variables.push(StackVariable {
-                            name: lhs.to_owned(),
-                            value: rhs,
-                            scope_depth: self.scope_depth,
-                        });
+                        self.declare(lhs.to_owned(), rhs);
                     } else {
-                        let var = self
-                            .variables
-                            .iter_mut()
-                            .find(|var| var.name == lhs)
-                            .ok_or_else(|| WalkingError::MissingVariable(lhs))?;
-
-                        var.value = rhs;
+                        self.assign(lhs, rhs)?;
                     }
+                }
+                Stmt::FunctionDefinition { name, args, body } => {
+                    self.symbol_table
+                        .insert(name.to_owned(), Symbol::InterpFunction { args, body });
                 }
             };
         }
@@ -219,12 +395,13 @@ mod tests {
     use super::*;
 
     macro_rules! test_interp {
-        ($input:expr) => {{
+        ($interp:expr, $input:expr) => {{
             let tokens = tokenise($input).unwrap();
 
             let stmts = parse(tokens).unwrap();
 
-            let mut interpreter = Interpreter::default();
+            let mut interpreter = $interp;
+            interpreter.push_stack_frame("root".into());
 
             let res = interpreter.interpret(stmts);
 
@@ -233,6 +410,7 @@ mod tests {
 
             (interpreter, res)
         }};
+        ($input:expr) => {{ test_interp!(Interpreter::default(), $input) }};
     }
 
     #[test]
@@ -318,5 +496,65 @@ mod tests {
             y"
         );
         assert_eq!(res, Err(WalkingError::MissingVariable("y")));
+
+        let mut interpreter = Interpreter::default();
+        interpreter.symbol_table.insert(
+            "print".to_owned(),
+            Symbol::NativeFunction(Box::new(|args| {
+                println!("{args:?}");
+
+                ExprValue::Unit
+            })),
+        );
+        let (interpreter, res) = test_interp!(interpreter, "print(1);print(1);print(1);");
+        assert_eq!(res, Ok(ExprValue::Unit));
+
+        let (interpreter, res) = test_interp!(
+            "
+            let y = 5;
+            fn f(y) { y }
+            f(y + 2)"
+        );
+        assert_eq!(res, Ok(ExprValue::Integer(7)));
+
+        let (interpreter, res) = test_interp!(
+            "
+            let y = 5;
+            fn f(y) {
+                if y > 20 {
+                    y
+                } else {
+                    f(y + 1)
+                }
+            }
+            f(y + 2)"
+        );
+        assert_eq!(res, Ok(ExprValue::Integer(21)));
+    }
+
+    #[test]
+    fn test_eval_main_fn() {
+        let (interpreter, res) = {
+            {
+                let tokens = tokenise(
+                    "fn main() {
+                        let y = { let x = 1; x += 1; x };
+                    }",
+                )
+                .unwrap();
+                let stmts = parse(tokens).unwrap();
+                let mut interpreter = Interpreter::default();
+
+                let res = interpreter.interpret(stmts);
+
+                assert_eq!(res, Ok(ExprValue::Unit));
+
+                let res = interpreter.call_symbol("main", vec![]);
+                println!("{interpreter:#?}");
+                println!("{res:?}");
+                (interpreter, res)
+            }
+        };
+        assert_eq!(res, Ok(ExprValue::Unit));
     }
 }
