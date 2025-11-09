@@ -68,6 +68,7 @@ pub enum Stmt<'a> {
     Break {
         binding: Option<Expr<'a>>,
     },
+    Return(Expr<'a>),
     FunctionDefinition {
         name: &'a str,
         args: Vec<&'a str>,
@@ -290,6 +291,12 @@ where
         .map(|binding| Stmt::Break { binding })
         .boxed();
 
+    let return_stmt = just(Token::Return)
+        .ignore_then(expr.clone())
+        .then_ignore(just(Token::Semicolon))
+        .map(Stmt::Return)
+        .boxed();
+
     // Expression as statement
     let expr_stmt = expr
         .map(Stmt::Expr)
@@ -297,6 +304,7 @@ where
         .boxed();
 
     choice((
+        return_stmt,
         function,
         binding,
         break_stmt,

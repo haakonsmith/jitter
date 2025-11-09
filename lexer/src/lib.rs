@@ -75,6 +75,8 @@ pub enum Token<'a> {
     Loop,
     #[token("fn")]
     Fn,
+    #[token("return")]
+    Return,
     #[token(";")]
     Semicolon,
 
@@ -101,6 +103,7 @@ impl Display for Token<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Token::Fn => write!(f, "fn"),
+            Token::Return => write!(f, "return"),
             Token::Bang => write!(f, "!"),
             Token::RCurly => write!(f, "}}"),
             Token::LCurly => write!(f, "{{"),

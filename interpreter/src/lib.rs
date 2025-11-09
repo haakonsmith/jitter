@@ -77,6 +77,7 @@ pub struct Interpreter<'a> {
     pub symbol_table: HashMap<String, Symbol<'a>>,
     pub scope_depth: usize,
     pub break_flag: bool,
+    pub return_flag: bool,
 }
 
 impl fmt::Debug for Interpreter<'_> {
@@ -96,6 +97,7 @@ impl fmt::Debug for Interpreter<'_> {
             break_flag,
             stack_frames,
             symbol_table: _,
+            return_flag: _,
         } = self;
 
         // per Chayim Friedman’s suggestion
@@ -138,13 +140,17 @@ impl<'a> Interpreter<'a> {
                     ));
                 }
 
-                self.in_stack_frame(symbol.to_owned(), |this| {
+                let res = self.in_stack_frame(symbol.to_owned(), |this| {
                     for (arg, label) in args.into_iter().zip(arg_labels) {
                         this.declare((*label).to_owned(), arg);
                     }
 
                     this.interpret(body)
-                })
+                });
+
+                self.return_flag = false;
+
+                res
             }
         }
     }
@@ -268,6 +274,10 @@ impl<'a> Interpreter<'a> {
                 for arg in args {
                     evaled_args.push(self.eval(arg)?);
                 }
+                println!(
+                    "Call hit! {evaled_args:?} {}",
+                    std::backtrace::Backtrace::capture()
+                );
 
                 self.call_symbol(x, evaled_args)
             }
@@ -307,7 +317,7 @@ impl<'a> Interpreter<'a> {
             E::Loop(stmts) => loop {
                 let val = self.interpret_in_scope(stmts.clone())?;
 
-                if self.break_flag {
+                if self.break_flag || self.return_flag {
                     self.break_flag = false;
                     break Ok(val);
                 }
@@ -323,7 +333,7 @@ impl<'a> Interpreter<'a> {
 
                 let val = self.interpret_in_scope(body.clone())?;
 
-                if self.break_flag {
+                if self.break_flag || self.return_flag {
                     self.break_flag = false;
                     break Ok(val);
                 }
@@ -354,6 +364,12 @@ impl<'a> Interpreter<'a> {
     ) -> Result<ExprValue, WalkingError<'a>> {
         let mut last_expr = ExprValue::Unit;
         for stmt in stmts {
+            // If the return flag is set, we just exit
+            if self.return_flag {
+                self.return_flag = false;
+                break;
+            }
+
             match stmt {
                 Stmt::Break { binding } => {
                     self.break_flag = true;
@@ -380,6 +396,11 @@ impl<'a> Interpreter<'a> {
                 Stmt::FunctionDefinition { name, args, body } => {
                     self.symbol_table
                         .insert(name.to_owned(), Symbol::InterpFunction { args, body });
+                }
+                Stmt::Return(expr) => {
+                    println!("Return hit! {expr:?}");
+                    self.return_flag = true;
+                    return self.eval(expr);
                 }
             };
         }
@@ -521,15 +542,32 @@ mod tests {
             "
             let y = 5;
             fn f(y) {
+            {
+
+            if true {
+
                 if y > 20 {
-                    y
-                } else {
-                    f(y + 1)
+                y += 4;
+                    return y;
                 }
+            }
+            }
+                y += 4;
+                f(y + 1)
             }
             f(y + 2)"
         );
-        assert_eq!(res, Ok(ExprValue::Integer(21)));
+        assert_eq!(res, Ok(ExprValue::Integer(26)));
+
+        let (interpreter, res) = test_interp!(
+            "
+            let y = 5;
+            fn f(y) {
+                loop {return 1;}
+            }
+            f(y + 2)"
+        );
+        assert_eq!(res, Ok(ExprValue::Integer(1)));
     }
 
     #[test]
