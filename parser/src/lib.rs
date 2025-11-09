@@ -43,6 +43,7 @@ pub enum Expr<'a> {
     Block(Vec<Stmt<'a>>),
     Ident(&'a str),
     Integer(isize),
+    Bool(bool),
     Unary {
         a: Box<Expr<'a>>,
         operator: UnaryOperator,
@@ -101,6 +102,8 @@ where
             select! {
                 Token::Integer(n) => Expr::Integer(n),
                 Token::Ident(n) => Expr::Ident(n),
+                Token::True => Expr::Bool(true),
+                Token::False => Expr::Bool(false),
             },
         ));
 

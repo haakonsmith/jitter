@@ -93,6 +93,7 @@ impl Interpreter {
                 .cloned()
                 .ok_or_else(|| WalkingError::MissingVariable(x))?),
             E::Integer(x) => Ok(EV::Integer(x)),
+            E::Bool(x) => Ok(EV::Bool(x)),
             E::Binary { a, b, operator } => {
                 let a = self.eval(*a)?;
                 let b = self.eval(*b)?;
