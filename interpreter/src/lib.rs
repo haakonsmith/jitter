@@ -44,18 +44,12 @@ pub struct StackVariable {
     scope_depth: usize,
 }
 
-// #[derive(Debug)]
-// pub struct Scope {
-//     depth: usize,
-// }
-
 #[derive(Debug, Default)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Interpreter {
     pub variables: Vec<StackVariable>,
     pub scope_depth: usize,
     pub break_flag: bool,
-    // scope_stack: Vec<Scope>,
 }
 
 impl Interpreter {
@@ -144,7 +138,23 @@ impl Interpreter {
                     break Ok(val);
                 }
             },
+            E::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => {
+                let ExprValue::Bool(value) = self.eval(*condition)? else {
+                    return Err(WalkingError::InvalidDataType("Bool".into()));
+                };
 
+                if value == true {
+                    self.interpret(then_branch)
+                } else if let Some(else_branch) = else_branch {
+                    self.interpret(else_branch)
+                } else {
+                    Ok(ExprValue::Unit)
+                }
+            }
             node => Err(WalkingError::UnexpectedExpr(node.clone())),
         }
     }
@@ -263,5 +273,18 @@ mod tests {
             x"
         );
         assert_eq!(res, Ok(ExprValue::Integer(10)));
+
+        let (interpreter, res) = test_interp!(
+            "
+            let x = 1;
+            loop {
+                x += 1;
+
+                if x > 10 {
+                    break x;
+                }
+            }"
+        );
+        assert_eq!(res, Ok(ExprValue::Integer(11)));
     }
 }

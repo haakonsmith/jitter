@@ -1,0 +1,12 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"if true { 1 }\")"
+---
+- Expr:
+    If:
+      condition:
+        Bool: true
+      then_branch:
+        - Expr:
+            Integer: 1
+      else_branch: ~

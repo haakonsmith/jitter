@@ -44,6 +44,11 @@ pub enum Expr<'a> {
     Ident(&'a str),
     Integer(isize),
     Bool(bool),
+    If {
+        condition: Box<Expr<'a>>,
+        then_branch: Vec<Stmt<'a>>,
+        else_branch: Option<Vec<Stmt<'a>>>,
+    },
     Unary {
         a: Box<Expr<'a>>,
         operator: UnaryOperator,
@@ -108,44 +113,54 @@ where
         ));
 
         // Unary negation
-        let unary = just(Token::Minus)
+        let unary = choice((just(Token::Minus).to(UnaryOperator::Negate),))
             .repeated()
-            .foldr(atom, |_op, rhs| Expr::unary(rhs, UnaryOperator::Negate));
+            .foldr(atom, |_op, rhs| Expr::unary(rhs, UnaryOperator::Negate))
+            .boxed();
 
         // Binary operators with precedence
-        let multiply_divide = unary.clone().foldl(
-            choice((
-                just(Token::Multiply).to(BinaryOperator::Multiply),
-                just(Token::Divide).to(BinaryOperator::Divide),
-            ))
-            .then(unary)
-            .repeated(),
-            |lhs, (op, rhs)| Expr::binary(lhs, rhs, op),
-        );
+        let multiply_divide = unary
+            .clone()
+            .foldl(
+                choice((
+                    just(Token::Multiply).to(BinaryOperator::Multiply),
+                    just(Token::Divide).to(BinaryOperator::Divide),
+                ))
+                .then(unary)
+                .repeated(),
+                |lhs, (op, rhs)| Expr::binary(lhs, rhs, op),
+            )
+            .boxed();
 
-        let add_subtract = multiply_divide.clone().foldl(
-            choice((
-                just(Token::Plus).to(BinaryOperator::Add),
-                just(Token::Minus).to(BinaryOperator::Subtract),
-            ))
-            .then(multiply_divide)
-            .repeated(),
-            |lhs, (op, rhs)| Expr::binary(lhs, rhs, op),
-        );
+        let add_subtract = multiply_divide
+            .clone()
+            .foldl(
+                choice((
+                    just(Token::Plus).to(BinaryOperator::Add),
+                    just(Token::Minus).to(BinaryOperator::Subtract),
+                ))
+                .then(multiply_divide)
+                .repeated(),
+                |lhs, (op, rhs)| Expr::binary(lhs, rhs, op),
+            )
+            .boxed();
 
-        let comparision = add_subtract.clone().foldl(
-            choice((
-                just(Token::LessThan).to(BinaryOperator::LessThan),
-                just(Token::GreaterThan).to(BinaryOperator::GreaterThan),
-                just(Token::LessThanOrEqual).to(BinaryOperator::LessThanOrEqual),
-                just(Token::GreaterThanOrEqual).to(BinaryOperator::GreaterThanOrEqual),
-                just(Token::BoolEquals).to(BinaryOperator::Equals),
-                just(Token::NotEquals).to(BinaryOperator::NotEquals),
-            ))
-            .then(add_subtract)
-            .repeated(),
-            |lhs, (op, rhs)| Expr::binary(lhs, rhs, op),
-        );
+        let comparision = add_subtract
+            .clone()
+            .foldl(
+                choice((
+                    just(Token::LessThan).to(BinaryOperator::LessThan),
+                    just(Token::GreaterThan).to(BinaryOperator::GreaterThan),
+                    just(Token::LessThanOrEqual).to(BinaryOperator::LessThanOrEqual),
+                    just(Token::GreaterThanOrEqual).to(BinaryOperator::GreaterThanOrEqual),
+                    just(Token::BoolEquals).to(BinaryOperator::Equals),
+                    just(Token::NotEquals).to(BinaryOperator::NotEquals),
+                ))
+                .then(add_subtract)
+                .repeated(),
+                |lhs, (op, rhs)| Expr::binary(lhs, rhs, op),
+            )
+            .boxed();
 
         let block = stmt
             .clone()
@@ -158,7 +173,8 @@ where
                 }
                 stmts
             })
-            .delimited_by(just(Token::LCurly), just(Token::RCurly));
+            .delimited_by(just(Token::LCurly), just(Token::RCurly))
+            .boxed();
 
         // While loops
         let while_loop = select! { Token::While }
@@ -167,14 +183,33 @@ where
             .map(|(condition, body)| Expr::While {
                 condition: Box::new(condition),
                 body,
-            });
+            })
+            .boxed();
 
         // loops
         let loop_expr = select! { Token::Loop }
             .ignore_then(block.clone())
-            .map(Expr::Loop);
+            .map(Expr::Loop)
+            .boxed();
 
-        choice((while_loop, loop_expr, block.map(Expr::Block), comparision))
+        // loops
+        let if_expr = select! { Token::If }
+            .ignore_then(comparision.clone())
+            .then(block.clone())
+            .then(just(Token::Else).ignore_then(block.clone()).or_not())
+            .map(|((condition, then_branch), else_branch)| Expr::If {
+                condition: Box::new(condition),
+                then_branch,
+                else_branch,
+            });
+
+        choice((
+            if_expr,
+            while_loop,
+            loop_expr,
+            block.map(Expr::Block),
+            comparision,
+        ))
     })
 }
 
@@ -200,7 +235,8 @@ where
             declaration: false,
             lhs,
             rhs: Expr::binary(Expr::Ident(lhs), rhs, op),
-        });
+        })
+        .boxed();
 
     // Let binding: let x = 1
     let binding = just(Token::Let)
@@ -214,17 +250,20 @@ where
             lhs,
             rhs,
             declaration,
-        });
+        })
+        .boxed();
 
     let break_stmt = just(Token::Break)
         .ignore_then(expr.clone().or_not())
         .then_ignore(just(Token::Semicolon))
-        .map(|binding| Stmt::Break { binding });
+        .map(|binding| Stmt::Break { binding })
+        .boxed();
 
     // Expression as statement
     let expr_stmt = expr
         .map(Stmt::Expr)
-        .then_ignore(just(Token::Semicolon).or_not());
+        .then_ignore(just(Token::Semicolon).or_not())
+        .boxed();
 
     choice((binding, break_stmt, compound_assignment, expr_stmt))
 }
@@ -240,7 +279,7 @@ where
         stmt_parser(expr)
     });
 
-    stmt.clone().repeated().collect::<Vec<Stmt<'src>>>()
+    stmt.clone().repeated().collect::<Vec<Stmt<'src>>>().boxed()
     // .then(stmt.or_not())
     // .map(|(mut stmts, final_stmt)| {
     //     if let Some(final_stmt) = final_stmt {
@@ -527,5 +566,12 @@ mod tests {
     fn test_block_expr_with_semicolon_returns_unit() {
         // Block where final statement has semicolon
         insta::assert_yaml_snapshot!(test_parse!("let x = { 1 + 2; };"));
+    }
+
+    #[test]
+    fn test_if_statements() {
+        // Block where final statement has semicolon
+        insta::assert_yaml_snapshot!(test_parse!("if true { 1 }"));
+        insta::assert_yaml_snapshot!(test_parse!("if true { 1 } else { 2 }"));
     }
 }

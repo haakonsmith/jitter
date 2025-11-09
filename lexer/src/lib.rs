@@ -46,6 +46,11 @@ pub enum Token<'a> {
     #[token("!=")]
     NotEquals,
 
+    #[token("if")]
+    If,
+    #[token("else")]
+    Else,
+
     #[token("...")]
     ClosedRange,
     #[token("..<")]
@@ -119,6 +124,8 @@ impl Display for Token<'_> {
             Token::False => write!(f, "false"),
             Token::BoolEquals => write!(f, "=="),
             Token::NotEquals => write!(f, "!="),
+            Token::If => write!(f, "if"),
+            Token::Else => write!(f, "else"),
         }
     }
 }
