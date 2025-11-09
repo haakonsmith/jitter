@@ -1,5 +1,6 @@
 use std::{collections::HashMap, fmt};
 
+use enumset::EnumSet;
 use parser::{BinaryOperator, Expr, Stmt, UnaryOperator};
 
 #[cfg(feature = "serde")]
@@ -44,6 +45,14 @@ impl std::fmt::Display for ExprValue {
     }
 }
 
+/// This type hold flag information for breaking control flow in the interpreter
+#[derive(Debug, enumset::EnumSetType)]
+
+pub enum ControlFlowFlags {
+    Return,
+    Break,
+}
+
 #[derive(Debug)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct StackVariable {
@@ -76,8 +85,7 @@ pub struct Interpreter<'a> {
     #[serde(skip)]
     pub symbol_table: HashMap<String, Symbol<'a>>,
     pub scope_depth: usize,
-    pub break_flag: bool,
-    pub return_flag: bool,
+    pub control_flow_flags: EnumSet<ControlFlowFlags>,
 }
 
 impl fmt::Debug for Interpreter<'_> {
@@ -88,16 +96,15 @@ impl fmt::Debug for Interpreter<'_> {
             // variables: &'a Vec<StackVariable>,
             stack_frames: &'a Vec<StackFrame>,
             scope_depth: &'a usize,
-            break_flag: &'a bool,
+            control_flow_flags: &'a EnumSet<ControlFlowFlags>,
         }
 
         let Self {
             // variables,
             scope_depth,
-            break_flag,
+            control_flow_flags,
             stack_frames,
             symbol_table: _,
-            return_flag: _,
         } = self;
 
         // per Chayim Friedman’s suggestion
@@ -105,7 +112,7 @@ impl fmt::Debug for Interpreter<'_> {
             &InnerInterpreter {
                 // variables,
                 scope_depth,
-                break_flag,
+                control_flow_flags,
                 stack_frames,
             },
             f,
@@ -148,7 +155,7 @@ impl<'a> Interpreter<'a> {
                     this.interpret(body)
                 });
 
-                self.return_flag = false;
+                self.control_flow_flags.remove(ControlFlowFlags::Return);
 
                 res
             }
@@ -247,7 +254,7 @@ impl<'a> Interpreter<'a> {
 
     pub fn declare(&mut self, name: String, value: ExprValue) {
         let Some(frame) = self.stack_frames.last_mut() else {
-            println!("Warning missing stack frame, failed to declare");
+            eprintln!("Warning missing stack frame, failed to declare");
             return;
         };
 
@@ -274,10 +281,6 @@ impl<'a> Interpreter<'a> {
                 for arg in args {
                     evaled_args.push(self.eval(arg)?);
                 }
-                println!(
-                    "Call hit! {evaled_args:?} {}",
-                    std::backtrace::Backtrace::capture()
-                );
 
                 self.call_symbol(x, evaled_args)
             }
@@ -317,8 +320,8 @@ impl<'a> Interpreter<'a> {
             E::Loop(stmts) => loop {
                 let val = self.interpret_in_scope(stmts.clone())?;
 
-                if self.break_flag || self.return_flag {
-                    self.break_flag = false;
+                if !self.control_flow_flags.is_empty() {
+                    self.control_flow_flags -= ControlFlowFlags::Break;
                     break Ok(val);
                 }
             },
@@ -333,8 +336,8 @@ impl<'a> Interpreter<'a> {
 
                 let val = self.interpret_in_scope(body.clone())?;
 
-                if self.break_flag || self.return_flag {
-                    self.break_flag = false;
+                if !self.control_flow_flags.is_empty() {
+                    self.control_flow_flags -= ControlFlowFlags::Break;
                     break Ok(val);
                 }
             },
@@ -365,14 +368,13 @@ impl<'a> Interpreter<'a> {
         let mut last_expr = ExprValue::Unit;
         for stmt in stmts {
             // If the return flag is set, we just exit
-            if self.return_flag {
-                self.return_flag = false;
+            if self.control_flow_flags.contains(ControlFlowFlags::Return) {
                 break;
             }
 
             match stmt {
                 Stmt::Break { binding } => {
-                    self.break_flag = true;
+                    self.control_flow_flags |= ControlFlowFlags::Break;
                     return if let Some(binding) = binding {
                         self.eval(binding)
                     } else {
@@ -398,8 +400,7 @@ impl<'a> Interpreter<'a> {
                         .insert(name.to_owned(), Symbol::InterpFunction { args, body });
                 }
                 Stmt::Return(expr) => {
-                    println!("Return hit! {expr:?}");
-                    self.return_flag = true;
+                    self.control_flow_flags |= ControlFlowFlags::Return;
                     return self.eval(expr);
                 }
             };
