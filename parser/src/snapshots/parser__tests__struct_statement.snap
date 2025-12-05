@@ -1,0 +1,11 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"MyStruct { x: 1 }\")"
+---
+- Expr:
+    StructInit:
+      name: MyStruct
+      members:
+        - name: x
+          expr:
+            Integer: 1

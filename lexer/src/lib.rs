@@ -13,6 +13,8 @@ pub enum Token<'a> {
     AddEquals,
     #[token("-=")]
     MinusEquals,
+    #[token(".")]
+    Dot,
     #[token("/=")]
     DivideEquals,
     #[token("*=")]
@@ -92,10 +94,16 @@ pub enum Token<'a> {
     #[token(")")]
     RParen,
 
-    #[regex("0|([1-9][0-9]*)", |lex| lex.slice().parse::<isize>().ok())]
+    #[token("struct")]
+    Struct,
+
+    #[token(":")]
+    Colon,
+
+    #[regex("0|([1-9][0-9]*)", priority = 3, callback = |lex| lex.slice().parse::<isize>().ok())]
     Integer(isize),
 
-    #[regex(r"0|([1-9][0-9]*(.[0-9]+)?)", priority = 3, callback = |lex| lex.slice().parse::<f64>().ok())]
+    #[regex(r"0|([1-9][0-9]*(.[0-9]+)?)", priority = 1, callback = |lex| lex.slice().parse::<f64>().ok())]
     Float(f64),
 
     #[regex("[a-zA-z_][a-zA-z_0-9]*")]
@@ -105,7 +113,10 @@ pub enum Token<'a> {
 impl Display for Token<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Token::Colon => write!(f, ":"),
+            Token::Dot => write!(f, "."),
             Token::Fn => write!(f, "fn"),
+            Token::Struct => write!(f, "struct"),
             Token::Return => write!(f, "return"),
             Token::Bang => write!(f, "!"),
             Token::RCurly => write!(f, "}}"),

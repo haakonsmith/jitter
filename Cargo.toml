@@ -5,7 +5,7 @@ edition = "2024"
 
 [workspace]
 resolver = "2"
-members = ["assembler", "lexer", "parser", "repl", "interpreter"]
+members = ["assembler", "lexer", "parser", "repl", "interpreter", "pest-parser", "ast"]
 
 [workspace.dependencies]
 assembler = { path = "./assembler" }

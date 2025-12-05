@@ -1,0 +1,18 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"obj.first().second().third()\")"
+---
+- Expr:
+    MethodCall:
+      reciever:
+        MethodCall:
+          reciever:
+            MethodCall:
+              reciever:
+                Ident: obj
+              method: first
+              args: []
+          method: second
+          args: []
+      method: third
+      args: []

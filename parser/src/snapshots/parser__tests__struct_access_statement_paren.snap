@@ -1,0 +1,12 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"(x.y).z\")"
+---
+- Expr:
+    FieldAccess:
+      reciever:
+        FieldAccess:
+          reciever:
+            Ident: x
+          accessor: y
+      accessor: z

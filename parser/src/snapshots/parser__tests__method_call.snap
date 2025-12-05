@@ -1,0 +1,10 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"obj.method()\")"
+---
+- Expr:
+    MethodCall:
+      reciever:
+        Ident: obj
+      method: method
+      args: []

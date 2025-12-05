@@ -1,0 +1,10 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"add(1, 2, 3)\")"
+---
+- Expr:
+    Call:
+      - Ident: add
+      - - Integer: 1
+        - Integer: 2
+        - Integer: 3

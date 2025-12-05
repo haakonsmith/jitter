@@ -1,0 +1,17 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"obj.field.method(arg).another_field\")"
+---
+- Expr:
+    FieldAccess:
+      reciever:
+        MethodCall:
+          reciever:
+            FieldAccess:
+              reciever:
+                Ident: obj
+              accessor: field
+          method: method
+          args:
+            - Ident: arg
+      accessor: another_field

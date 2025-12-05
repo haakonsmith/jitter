@@ -7,122 +7,40 @@ use chumsky::{
 pub use lexer;
 use lexer::{Token, TokenisationError};
 
-#[cfg(feature = "serde")]
-use serde::{Deserialize, Serialize};
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-pub enum BinaryOperator {
-    Subtract,
-    Add,
-    Multiply,
-    Divide,
-    LessThan,
-    LessThanOrEqual,
-    GreaterThan,
-    GreaterThanOrEqual,
-    Equals,
-    NotEquals,
-}
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-pub enum UnaryOperator {
-    Negate,
-    Invert,
-}
-
-#[derive(Debug, PartialEq, Clone, Eq)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-pub enum Expr<'a> {
-    While {
-        condition: Box<Expr<'a>>,
-        body: Vec<Stmt<'a>>,
-    },
-    Call(&'a str, Vec<Expr<'a>>),
-    Loop(Vec<Stmt<'a>>),
-    Block(Vec<Stmt<'a>>),
-    Ident(&'a str),
-    Integer(isize),
-    Bool(bool),
-    If {
-        condition: Box<Expr<'a>>,
-        then_branch: Vec<Stmt<'a>>,
-        else_branch: Option<Vec<Stmt<'a>>>,
-    },
-    Unary {
-        a: Box<Expr<'a>>,
-        operator: UnaryOperator,
-    },
-    Binary {
-        a: Box<Expr<'a>>,
-        b: Box<Expr<'a>>,
-        operator: BinaryOperator,
-    },
-}
-
-#[derive(Debug, PartialEq, Eq, Clone)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-pub enum Stmt<'a> {
-    Expr(Expr<'a>),
-    Break {
-        binding: Option<Expr<'a>>,
-    },
-    Return(Expr<'a>),
-    FunctionDefinition {
-        name: &'a str,
-        args: Vec<&'a str>,
-        body: Vec<Stmt<'a>>,
-    },
-    Assignment {
-        lhs: &'a str,
-        rhs: Expr<'a>,
-        declaration: bool,
-    },
-}
-
-impl<'a> Expr<'a> {
-    pub fn binary(a: Expr<'a>, b: Expr<'a>, operator: BinaryOperator) -> Self {
-        Self::Binary {
-            a: Box::new(a),
-            b: Box::new(b),
-            operator,
-        }
-    }
-
-    pub fn unary(a: Expr<'a>, operator: UnaryOperator) -> Self {
-        Self::Unary {
-            a: Box::new(a),
-            operator,
-        }
-    }
-}
+use ast::*;
 
 /// Builds an expression parser that can reference a statement parser for while loop bodies
 fn expr_parser<'tokens, 'src: 'tokens, I, S>(
     stmt: S,
-) -> impl Parser<'tokens, I, Expr<'src>, extra::Err<Rich<'tokens, Token<'src>>>> + Clone
+) -> impl Parser<'tokens, I, Expr, extra::Err<Rich<'tokens, Token<'src>>>> + Clone
 where
     I: ValueInput<'tokens, Token = Token<'src>, Span = SimpleSpan> + 'tokens,
-    S: Parser<'tokens, I, Stmt<'src>, extra::Err<Rich<'tokens, Token<'src>>>> + Clone + 'tokens,
+    S: Parser<'tokens, I, Stmt, extra::Err<Rich<'tokens, Token<'src>>>> + Clone + 'tokens,
 {
     recursive(|expr| {
+        let struct_init = select! { Token::Ident(name) => name.to_owned() }
+            .then(
+                select! { Token::Ident(name) => name.to_owned() }
+                    .then_ignore(just(Token::Colon))
+                    .then(expr.clone())
+                    .map(|(name, expr)| MemberInit { name, expr })
+                    .repeated()
+                    .collect::<Vec<MemberInit>>()
+                    .delimited_by(just(Token::LCurly), just(Token::RCurly)),
+            )
+            .map(|(name, members)| Expr::StructInit { name, members })
+            .boxed();
+
         // Atoms: integers, identifiers, and parenthesized expressions
         let atom = choice((
             expr.clone()
                 .delimited_by(just(Token::LParen), just(Token::RParen)),
             choice((
-                select! { Token::Ident(n) => n }
-                    .then(
-                        expr.clone()
-                            .separated_by(just(Token::Comma))
-                            .collect()
-                            .delimited_by(just(Token::LParen), just(Token::RParen)),
-                    )
-                    .map(|(ident, args)| Expr::Call(ident, args)),
+                struct_init,
                 select! {
+                    Token::Float(n) => Expr::Float(n),
                     Token::Integer(n) => Expr::Integer(n),
-                    Token::Ident(n) => Expr::Ident(n),
+                    Token::Ident(n) => Expr::Ident(n.to_owned()),
                     Token::True => Expr::Bool(true),
                     Token::False => Expr::Bool(false),
                 },
@@ -138,15 +56,66 @@ where
         .foldr(atom, |op, rhs| Expr::unary(rhs, op))
         .boxed();
 
+        // Postfix operations: field access, method calls, and function calls
+        let postfix = unary
+            .clone()
+            .foldl(
+                choice((
+                    // Method call: .method(args)
+                    just(Token::Dot)
+                        .ignore_then(select! { Token::Ident(name) => name.to_owned() })
+                        .then(
+                            expr.clone()
+                                .separated_by(just(Token::Comma))
+                                .allow_trailing()
+                                .collect::<Vec<Expr>>()
+                                .delimited_by(just(Token::LParen), just(Token::RParen)),
+                        )
+                        .map(|(method, args)| (method, Some(args))),
+                    // Field access: .field
+                    just(Token::Dot)
+                        .ignore_then(select! { Token::Ident(name) => name.to_owned() })
+                        .map(|field| (field, None)),
+                    // Function call: ()
+                    expr.clone()
+                        .separated_by(just(Token::Comma))
+                        .allow_trailing()
+                        .collect::<Vec<Expr>>()
+                        .delimited_by(just(Token::LParen), just(Token::RParen))
+                        .map(|args| (String::new(), Some(args))),
+                ))
+                .repeated(),
+                |receiver, (name, args_opt)| {
+                    if name.is_empty() {
+                        // Function call
+                        Expr::Call(Box::new(receiver), args_opt.unwrap())
+                    } else if let Some(args) = args_opt {
+                        // Method call
+                        Expr::MethodCall {
+                            reciever: Box::new(receiver),
+                            method: name,
+                            args,
+                        }
+                    } else {
+                        // Field access
+                        Expr::FieldAccess {
+                            reciever: Box::new(receiver),
+                            accessor: name,
+                        }
+                    }
+                },
+            )
+            .boxed();
+
         // Binary operators with precedence
-        let multiply_divide = unary
+        let multiply_divide = postfix
             .clone()
             .foldl(
                 choice((
                     just(Token::Multiply).to(BinaryOperator::Multiply),
                     just(Token::Divide).to(BinaryOperator::Divide),
                 ))
-                .then(unary)
+                .then(postfix)
                 .repeated(),
                 |lhs, (op, rhs)| Expr::binary(lhs, rhs, op),
             )
@@ -185,7 +154,7 @@ where
         let block = stmt
             .clone()
             .repeated()
-            .collect::<Vec<Stmt<'src>>>()
+            .collect::<Vec<Stmt>>()
             .delimited_by(just(Token::LCurly), just(Token::RCurly))
             .boxed();
 
@@ -230,11 +199,11 @@ where
 fn stmt_parser<'tokens, 'src: 'tokens, I, E, S>(
     expr: E,
     stmt: S,
-) -> impl Parser<'tokens, I, Stmt<'src>, extra::Err<Rich<'tokens, Token<'src>>>> + Clone
+) -> impl Parser<'tokens, I, Stmt, extra::Err<Rich<'tokens, Token<'src>>>> + Clone
 where
     I: ValueInput<'tokens, Token = Token<'src>, Span = SimpleSpan> + 'tokens,
-    E: Parser<'tokens, I, Expr<'src>, extra::Err<Rich<'tokens, Token<'src>>>> + Clone + 'tokens,
-    S: Parser<'tokens, I, Stmt<'src>, extra::Err<Rich<'tokens, Token<'src>>>> + Clone + 'tokens,
+    E: Parser<'tokens, I, Expr, extra::Err<Rich<'tokens, Token<'src>>>> + Clone + 'tokens,
+    S: Parser<'tokens, I, Stmt, extra::Err<Rich<'tokens, Token<'src>>>> + Clone + 'tokens,
 {
     // Compound assignment: x += 1, x *= 2, etc.
     let compound_assignment = select! { Token::Ident(name) => name }
@@ -248,8 +217,8 @@ where
         .then_ignore(just(Token::Semicolon))
         .map(|((lhs, op), rhs)| Stmt::Assignment {
             declaration: false,
-            lhs,
-            rhs: Expr::binary(Expr::Ident(lhs), rhs, op),
+            lhs: lhs.to_owned(),
+            rhs: Expr::binary(Expr::Ident(lhs.to_owned()), rhs, op),
         })
         .boxed();
 
@@ -257,7 +226,7 @@ where
     let binding = just(Token::Let)
         .or_not()
         .map(|e| e.is_some())
-        .then(select! { Token::Ident(name) => name })
+        .then(select! { Token::Ident(name) => name.to_owned() })
         .then_ignore(just(Token::Equals))
         .then(expr.clone())
         .then_ignore(just(Token::Semicolon))
@@ -269,9 +238,9 @@ where
         .boxed();
 
     let function = just(Token::Fn)
-        .ignore_then(select! { Token::Ident(id) => id })
+        .ignore_then(select! { Token::Ident(id) => id.to_owned() })
         .then(
-            select! { Token::Ident(id) => id }
+            select! { Token::Ident(id) => id.to_owned() }
                 .separated_by(just(Token::Comma))
                 .collect()
                 .delimited_by(just(Token::LParen), just(Token::RParen)),
@@ -279,10 +248,27 @@ where
         .then(
             stmt.clone()
                 .repeated()
-                .collect::<Vec<Stmt<'src>>>()
+                .collect::<Vec<Stmt>>()
                 .delimited_by(just(Token::LCurly), just(Token::RCurly)),
         )
         .map(|((name, args), body)| Stmt::FunctionDefinition { name, args, body })
+        .boxed();
+
+    let struct_stmt = just(Token::Struct)
+        .ignore_then(select! { Token::Ident(id) => id.to_owned() })
+        .then(
+            select! { Token::Ident(id) => id.to_owned() }
+                .then_ignore(just(Token::Colon))
+                .then(select! { Token::Ident(id) => id.to_owned() })
+                .map(|(label, r#type)| MemberDefinition {
+                    name: label.to_owned(),
+                    r#type,
+                })
+                .separated_by(just(Token::Comma))
+                .collect()
+                .delimited_by(just(Token::LCurly), just(Token::RCurly)),
+        )
+        .map(|(name, members)| Stmt::StructDefinition { name, members })
         .boxed();
 
     let break_stmt = just(Token::Break)
@@ -306,6 +292,7 @@ where
     choice((
         return_stmt,
         function,
+        struct_stmt,
         binding,
         break_stmt,
         compound_assignment,
@@ -315,7 +302,7 @@ where
 
 /// Parses a block of semicolon-separated statements
 fn block_parser<'tokens, 'src: 'tokens, I>()
--> impl Parser<'tokens, I, Vec<Stmt<'src>>, extra::Err<Rich<'tokens, Token<'src>>>> + Clone
+-> impl Parser<'tokens, I, Vec<Stmt>, extra::Err<Rich<'tokens, Token<'src>>>> + Clone
 where
     I: ValueInput<'tokens, Token = Token<'src>, Span = SimpleSpan>,
 {
@@ -324,7 +311,7 @@ where
         stmt_parser(expr, stmt.clone())
     });
 
-    stmt.clone().repeated().collect::<Vec<Stmt<'src>>>().boxed()
+    stmt.clone().repeated().collect::<Vec<Stmt>>().boxed()
     // .then(stmt.or_not())
     // .map(|(mut stmts, final_stmt)| {
     //     if let Some(final_stmt) = final_stmt {
@@ -336,7 +323,7 @@ where
 
 pub fn parse<'src>(
     input: impl ValueInput<'src, Token = Token<'src>, Span = SimpleSpan>,
-) -> ParseResult<Vec<Stmt<'src>>, Rich<'src, Token<'src>>> {
+) -> ParseResult<Vec<Stmt>, Rich<'src, Token<'src>>> {
     let parser = block_parser();
 
     parser.parse(input)
@@ -346,7 +333,7 @@ pub fn parse<'src>(
 pub fn parse_rich<'src>(
     input: impl ValueInput<'src, Token = Token<'src>, Span = SimpleSpan>,
     value: &'src str,
-) -> Result<Vec<Stmt<'src>>, Vec<ariadne::Report<'src, (&'src str, std::ops::Range<usize>)>>> {
+) -> Result<Vec<Stmt>, Vec<ariadne::Report<'src, (&'src str, std::ops::Range<usize>)>>> {
     let (stmts, errors) = parse(input).into_output_errors();
 
     match (stmts, &errors[..]) {
@@ -459,6 +446,11 @@ mod tests {
     #[test]
     fn test_parser_assignment() {
         insta::assert_yaml_snapshot!(test_parse!("let x = 1;"));
+    }
+
+    #[test]
+    fn test_parser_dangling_else() {
+        insta::assert_yaml_snapshot!(test_parse!("if 1 { 1 } if 2 { 2 } else { 3 }"));
     }
 
     #[test]
@@ -663,5 +655,83 @@ mod tests {
     fn test_function_with_if_statement() {
         // Function containing if statement
         insta::assert_yaml_snapshot!(test_parse!("fn max(a, b) { if a > b { a } else { b } }"));
+    }
+
+    #[test]
+    fn test_struct_statement() {
+        // Function containing if statement
+        insta::assert_yaml_snapshot!(test_parse!("MyStruct { x: 1 }"));
+    }
+
+    #[test]
+    fn test_struct_access_statement() {
+        // Function containing if statement
+        insta::assert_yaml_snapshot!(test_parse!("x.y.z"));
+    }
+
+    #[test]
+    fn test_struct_access_statement_paren() {
+        // Function containing if statement
+        insta::assert_yaml_snapshot!(test_parse!("(x.y).z"));
+    }
+
+    #[test]
+    fn test_expr_call_statement() {
+        // Function containing if statement
+        insta::assert_yaml_snapshot!(test_parse!("(x.y.z)()"));
+    }
+
+    #[test]
+    fn test_simple_function_call() {
+        // Simple function call with no arguments
+        insta::assert_yaml_snapshot!(test_parse!("foo()"));
+    }
+
+    #[test]
+    fn test_function_call_with_args() {
+        // Function call with multiple arguments
+        insta::assert_yaml_snapshot!(test_parse!("add(1, 2, 3)"));
+    }
+
+    #[test]
+    fn test_method_call() {
+        // Method call with no arguments
+        insta::assert_yaml_snapshot!(test_parse!("obj.method()"));
+    }
+
+    #[test]
+    fn test_method_call_with_args() {
+        // Method call with arguments
+        insta::assert_yaml_snapshot!(test_parse!("obj.compute(x, y)"));
+    }
+
+    #[test]
+    fn test_chained_method_calls() {
+        // Chained method calls
+        insta::assert_yaml_snapshot!(test_parse!("obj.first().second().third()"));
+    }
+
+    #[test]
+    fn test_mixed_postfix_operations() {
+        // Mixed field access, method calls, and function calls
+        insta::assert_yaml_snapshot!(test_parse!("obj.field.method(arg).another_field"));
+    }
+
+    #[test]
+    fn test_function_call_on_expression() {
+        // Function call on a complex expression
+        insta::assert_yaml_snapshot!(test_parse!("(x + y)(arg1, arg2)"));
+    }
+
+    #[test]
+    fn test_method_call_with_arithmetic() {
+        // Method call result used in arithmetic
+        insta::assert_yaml_snapshot!(test_parse!("obj.getValue() + 5"));
+    }
+
+    #[test]
+    fn test_nested_field_method_call() {
+        // Field access followed by method call with nested arguments
+        insta::assert_yaml_snapshot!(test_parse!("obj.field.process(x.y, a.b())"));
     }
 }

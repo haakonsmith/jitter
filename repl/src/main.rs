@@ -1,9 +1,12 @@
-use std::io::{BufRead, BufReader, Write as _, stdout};
+use std::{
+    io::{BufRead, BufReader, Write as _, stdout},
+    rc::Rc,
+};
 
 use ariadne::{Color, Label, Report, ReportKind, Source};
 use clap::Parser;
 use clap_stdin::FileOrStdin;
-use interpreter::{ExprValue, Interpreter, Symbol};
+use interpreter::{ExprValue, Interpreter};
 
 /// Simple program to greet a person
 #[derive(Parser, Debug)]
@@ -36,9 +39,10 @@ pub fn main() -> color_eyre::Result<()> {
     let reader = BufReader::new(args.input.into_reader()?).lines();
     let mut interpreter = Interpreter::default();
 
-    interpreter.symbol_table.insert(
+    interpreter.push_stack_frame("Root".into());
+    interpreter.declare(
         "print".to_owned(),
-        Symbol::NativeFunction(Box::new(|args| {
+        ExprValue::native_func(Rc::new(|args| {
             println!("{args:?}");
 
             ExprValue::Unit
@@ -52,8 +56,9 @@ pub fn main() -> color_eyre::Result<()> {
 
         history.push(line.clone());
 
-        if line == "@vars" {
-            println!("{:#?}", interpreter.variables);
+        if line == "@stack" {
+            let frames = interpreter.stack_frames.clone();
+            println!("{:#?}", frames);
             prompt()?;
             continue;
         }
@@ -96,7 +101,7 @@ pub fn main() -> color_eyre::Result<()> {
                         }))
                         .with_message(format!("Failed to parse"))
                         .finish()
-                        .eprint(("repl", Source::from(&line)))?;
+                        .eprint(("repl", Source::from(line.clone())))?;
                 }
 
                 prompt()?;

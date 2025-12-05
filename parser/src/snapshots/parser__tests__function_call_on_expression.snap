@@ -1,0 +1,14 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"(x + y)(arg1, arg2)\")"
+---
+- Expr:
+    Call:
+      - Binary:
+          a:
+            Ident: x
+          b:
+            Ident: y
+          operator: Add
+      - - Ident: arg1
+        - Ident: arg2

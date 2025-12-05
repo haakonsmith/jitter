@@ -1,0 +1,71 @@
+WHITESPACE = _{ " " | "\t" | "\r" | "\n" }
+
+ident = @{ ASCII_ALPHA ~ (ASCII_ALPHANUMERIC | "_")* }
+
+number = @{
+    ("0" | ASCII_NONZERO_DIGIT ~ ASCII_DIGIT*) ~ ("." ~ ASCII_DIGIT*)? ~ (^"e" ~ ("+" | "-")? ~ ASCII_DIGIT+)?
+}
+
+assignment_operator = { "=" | "+=" | "-=" }
+
+comparision_operator = { ">" | "<" | "==" | "<=" | ">=" }
+
+infix = { add | sub | mul | div | pow | comparision_operator }
+add   = { "+" }
+// Addition
+sub = { "-" }
+// Subtraction
+mul = { "*" }
+// Multiplication
+div = { "/" }
+// Division
+pow = { "^" }
+// Exponentiation
+
+prefix = _{ neg }
+neg    =  { "-" }
+
+field_access = { "." ~ ident }
+method_call  = { "." ~ func_call }
+
+// Negation
+postfix = _{ fac | method_call | field_access }
+fac     =  { "!" }
+
+arg_list = { "(" ~ (expr ~ ","?)* ~ ")" }
+
+primary   = _{ ident | number | "(" ~ expr ~ ")" }
+func_call =  { primary ~ arg_list }
+value     = _{ func_call | primary }
+
+inner_block = _{ (stmt)* ~ (expr)? }
+block       =  { "{" ~ inner_block ~ "}" }
+
+break = { "break" ~ expr }
+
+loop  = { "loop" ~ block }
+if    = { "if" ~ expr ~ block }
+while = { "while" ~ expr ~ block }
+
+arg_decl  = { (ident ~ ","?)* }
+func_decl = { "fn" ~ ident ~ "(" ~ arg_decl ~ ")" ~ block }
+
+struct_decl = { "struct" ~ ident ~ "{" ~ arg_decl ~ "}" }
+
+expr = {
+    loop
+  | while
+  | if
+  | prefix* ~ value ~ postfix* ~ (infix ~ prefix* ~ value ~ postfix*)*
+}
+
+assign = { "let"? ~ ident ~ assignment_operator ~ expr }
+
+decl = { func_decl | struct_decl }
+
+stmt = {
+    ((assign | break | expr) ~ ";")
+  | decl
+}
+
+jitter = { decl* }
