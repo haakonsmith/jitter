@@ -1,9 +1,4 @@
-use std::{
-    borrow::{Borrow as _, Cow},
-    collections::HashMap,
-    fmt,
-    rc::Rc,
-};
+use std::{collections::HashMap, fmt, rc::Rc};
 
 use ast::{BinaryOperator, Expr, MemberDefinition, Stmt, UnaryOperator};
 use enumset::EnumSet;
@@ -163,8 +158,8 @@ impl Interpreter {
     fn exec_func(
         &mut self,
         args: Vec<ExprValue>,
-        function: Function, // arg_labels: Vec<String>,
-                            // body: Vec<Stmt>,
+        function: &Function, // arg_labels: Vec<String>,
+                             // body: Vec<Stmt>,
     ) -> Result<ExprValue, WalkingError> {
         match function {
             Function::NativeFunction(NativeFunction(pointer)) => Ok(pointer(args)),
@@ -172,9 +167,6 @@ impl Interpreter {
                 args: arg_labels,
                 body,
             } => {
-                let arg_labels = arg_labels.clone();
-                let body = body.clone();
-
                 if arg_labels.len() != args.len() {
                     return Err(WalkingError::ArgumentCountMismatch(
                         arg_labels.len(),
@@ -195,72 +187,11 @@ impl Interpreter {
                 res
             }
         }
-        // let arg_labels = arg_labels.clone();
-        // let body = body.clone();
-
-        // if arg_labels.len() != args.len() {
-        //     return Err(WalkingError::ArgumentCountMismatch(
-        //         arg_labels.len(),
-        //         args.len(),
-        //     ));
-        // }
-
-        // let res = self.in_stack_frame("Anonymous function".to_string(), |this| {
-        //     for (arg, label) in args.into_iter().zip(arg_labels) {
-        //         this.declare((*label).to_owned(), arg);
-        //     }
-
-        //     this.interpret(body)
-        // });
-
-        // self.control_flow_flags.remove(ControlFlowFlags::Return);
-
-        // res
     }
-
-    // fn call_symbol(
-    //     &mut self,
-    //     symbol: &str,
-    //     args: Vec<ExprValue>,
-    // ) -> Result<ExprValue, WalkingError> {
-    //     let symbol_obj = self
-    //         .symbol_table
-    //         .get(symbol)
-    //         .ok_or_else(|| WalkingError::MissingSymbol(symbol.to_owned()))?;
-
-    //     match symbol_obj {
-    //         Symbol::NativeFunction(pointer) => Ok(pointer(args)),
-    //         Symbol::InterpFunction {
-    //             args: arg_labels,
-    //             body,
-    //         } => {
-    //             let arg_labels = arg_labels.clone();
-    //             let body = body.clone();
-
-    //             if arg_labels.len() != args.len() {
-    //                 return Err(WalkingError::ArgumentCountMismatch(
-    //                     arg_labels.len(),
-    //                     args.len(),
-    //                 ));
-    //             }
-
-    //             let res = self.in_stack_frame(symbol.to_owned(), |this| {
-    //                 for (arg, label) in args.into_iter().zip(arg_labels) {
-    //                     this.declare((*label).to_owned(), arg);
-    //                 }
-
-    //                 this.interpret(body)
-    //             });
-
-    //             self.control_flow_flags.remove(ControlFlowFlags::Return);
-
-    //             res
-    //         }
-    //     }
-    // }
 
     pub fn push_stack_frame(&mut self, label: String) {
         if self.stack_frames.len() > 100 {
+            println!("{:?}", self.stack_frames);
             panic!("Stack overflow!")
         }
 
@@ -319,9 +250,9 @@ impl Interpreter {
         res
     }
 
-    fn interpret_in_scope(
+    fn interpret_in_scope<'a>(
         &mut self,
-        stmts: impl IntoIterator<Item = Stmt>,
+        stmts: impl IntoIterator<Item = &'a Stmt>,
     ) -> Result<ExprValue, WalkingError> {
         self.in_scope(|this| this.interpret(stmts))
     }
@@ -373,7 +304,7 @@ impl Interpreter {
         });
     }
 
-    fn eval(&mut self, expr: Expr) -> Result<ExprValue, WalkingError> {
+    fn eval(&mut self, expr: &Expr) -> Result<ExprValue, WalkingError> {
         use BinaryOperator as BO;
         use Expr as E;
         use ExprValue as EV;
@@ -383,34 +314,36 @@ impl Interpreter {
                 .lookup(&x)
                 .cloned()
                 .ok_or_else(|| WalkingError::MissingVariable(x.to_string()))?),
-            E::Integer(x) => Ok(EV::Integer(x)),
-            E::Float(x) => Ok(EV::Float(x)),
-            E::Bool(x) => Ok(EV::Bool(x)),
+            E::Integer(x) => Ok(EV::Integer(*x)),
+            E::Float(x) => Ok(EV::Float(*x)),
+            E::Bool(x) => Ok(EV::Bool(*x)),
             E::Call(reciever, args) => {
                 let mut evaled_args = vec![];
                 for arg in args {
                     evaled_args.push(self.eval(arg)?);
                 }
 
-                let x = match self.eval(*reciever)? {
-                    EV::Function(function) => self.exec_func(evaled_args, function)?,
+                let x = match self.eval(reciever)? {
+                    EV::Function(function) => self.exec_func(evaled_args, &function)?,
                     x => return Err(WalkingError::InvalidDataType("Function".to_string())),
                 };
 
                 Ok(x)
             }
             E::Unary { a, operator } => {
-                let a = self.eval(*a)?;
+                let a = self.eval(a)?;
 
                 match a {
                     EV::Integer(x) => Ok(EV::Integer(-x)),
                     EV::Bool(x) => Ok(EV::Bool(!x)),
-                    a => Err(WalkingError::UnsupportedUnaryOperatorDataTypes(operator, a)),
+                    a => Err(WalkingError::UnsupportedUnaryOperatorDataTypes(
+                        *operator, a,
+                    )),
                 }
             }
             E::Binary { a, b, operator } => {
-                let a = self.eval(*a)?;
-                let b = self.eval(*b)?;
+                let a = self.eval(a)?;
+                let b = self.eval(b)?;
 
                 match (a, b) {
                     (EV::Integer(a), EV::Integer(b)) => Ok(match operator {
@@ -438,13 +371,13 @@ impl Interpreter {
                         BO::NotEquals => EV::Bool(a != b),
                     }),
                     (a, b) => Err(WalkingError::UnsupportedBinaryOperatorDataTypes(
-                        operator, a, b,
+                        *operator, a, b,
                     )),
                 }
             }
             E::Block(stmts) => self.interpret_in_scope(stmts),
             E::Loop(stmts) => loop {
-                let val = self.interpret_in_scope(stmts.clone())?;
+                let val = self.interpret_in_scope(stmts)?;
 
                 if !self.control_flow_flags.is_empty() {
                     self.control_flow_flags -= ControlFlowFlags::Break;
@@ -452,7 +385,7 @@ impl Interpreter {
                 }
             },
             E::While { condition, body } => loop {
-                let ExprValue::Bool(value) = self.eval(*condition.clone())? else {
+                let ExprValue::Bool(value) = self.eval(condition)? else {
                     return Err(WalkingError::InvalidDataType("Bool".into()));
                 };
 
@@ -460,7 +393,7 @@ impl Interpreter {
                     break Ok(EV::Unit);
                 }
 
-                let val = self.interpret_in_scope(body.clone())?;
+                let val = self.interpret_in_scope(body)?;
 
                 if !self.control_flow_flags.is_empty() {
                     self.control_flow_flags -= ControlFlowFlags::Break;
@@ -472,7 +405,7 @@ impl Interpreter {
                 then_branch,
                 else_branch,
             } => {
-                let ExprValue::Bool(value) = self.eval(*condition)? else {
+                let ExprValue::Bool(value) = self.eval(condition)? else {
                     return Err(WalkingError::InvalidDataType("Bool".into()));
                 };
 
@@ -488,19 +421,22 @@ impl Interpreter {
                 let mut obj = HashMap::new();
 
                 for member in members {
-                    obj.insert(member.name, Box::new(self.eval(member.expr)?));
+                    obj.insert(member.name.clone(), Box::new(self.eval(&member.expr)?));
                 }
 
-                Ok(EV::Object { members: obj, name })
+                Ok(EV::Object {
+                    members: obj,
+                    name: name.to_string(),
+                })
             }
             E::FieldAccess { reciever, accessor } => {
-                let obj = self.eval(*reciever)?;
+                let obj = self.eval(reciever)?;
 
                 if let EV::Object { name: _, members } = obj {
-                    if let Some(val) = members.get(&accessor) {
+                    if let Some(val) = members.get(&*accessor) {
                         Ok(*val.clone())
                     } else {
-                        Err(WalkingError::MissingField(accessor))
+                        Err(WalkingError::MissingField(accessor.clone()))
                     }
                 } else {
                     Err(WalkingError::InvalidDataType("Object".into()))
@@ -516,17 +452,17 @@ impl Interpreter {
                     evaled_args.push(self.eval(arg)?);
                 }
 
-                let x = match self.eval(*reciever)? {
+                let x = match self.eval(reciever)? {
                     EV::Object { members, .. } => {
-                        let Some(member) = members.get(&method) else {
-                            return Err(WalkingError::MissingField(method));
+                        let Some(member) = members.get(method) else {
+                            return Err(WalkingError::MissingField(method.clone()));
                         };
 
-                        let ExprValue::Function(function) = *member.clone() else {
+                        let ExprValue::Function(function) = member.as_ref() else {
                             return Err(WalkingError::InvalidDataType("Function".into()));
                         };
 
-                        self.exec_func(evaled_args, function.clone())?
+                        self.exec_func(evaled_args, function)?
                     }
                     x => return Err(WalkingError::InvalidDataType("Object".to_string())),
                 };
@@ -536,9 +472,9 @@ impl Interpreter {
         }
     }
 
-    pub fn interpret(
+    pub fn interpret<'a>(
         &mut self,
-        stmts: impl IntoIterator<Item = Stmt>,
+        stmts: impl IntoIterator<Item = &'a Stmt>,
     ) -> Result<ExprValue, WalkingError> {
         let mut last_expr = ExprValue::Unit;
         for stmt in stmts {
@@ -564,7 +500,7 @@ impl Interpreter {
                 } => {
                     let rhs = self.eval(rhs)?;
 
-                    if declaration {
+                    if *declaration {
                         self.declare(lhs.to_string(), rhs);
                     } else {
                         self.assign(&lhs, rhs)?;
@@ -573,7 +509,10 @@ impl Interpreter {
                 Stmt::FunctionDefinition { name, args, body } => {
                     self.declare(
                         name.to_string(),
-                        ExprValue::Function(Function::InterpFunction { args, body }),
+                        ExprValue::Function(Function::InterpFunction {
+                            args: args.clone(),
+                            body: body.clone(),
+                        }),
                     );
                     // self.symbol_table
                     //     .insert(name.to_string(), Symbol::InterpFunction { args, body });
@@ -583,7 +522,7 @@ impl Interpreter {
                     return self.eval(expr);
                 }
                 Stmt::StructDefinition { name, members } => {
-                    self.struct_table.insert(name, members);
+                    self.struct_table.insert(name.clone(), members.clone());
                 }
             };
         }
@@ -607,7 +546,7 @@ mod tests {
             let mut interpreter = $interp;
             interpreter.push_stack_frame("root".into());
 
-            let res = interpreter.interpret(stmts);
+            let res = interpreter.interpret(&stmts);
 
             println!("{interpreter:#?}");
             println!("{res:?}");
@@ -624,6 +563,22 @@ mod tests {
             let y = 2 + 3 * 5;
             let z = x + y;"
         ));
+    }
+
+    #[test]
+    fn test_eval_fib() {
+        let (interpreter, res) = test_interp!(
+            "
+            fn fib(n) {
+                if n == 0 { 0 }
+                if n == 1 { 1 }
+
+                fib(n - 1) + fib(n - 2)
+            }
+            fib(5)
+            "
+        );
+        assert_eq!(res, Ok(ExprValue::Unit));
     }
 
     #[test]
@@ -787,7 +742,7 @@ mod tests {
                 let stmts = parse(tokens).unwrap();
                 let mut interpreter = Interpreter::default();
 
-                let res = interpreter.interpret(stmts);
+                let res = interpreter.interpret(&stmts);
 
                 assert_eq!(res, Ok(ExprValue::Unit));
 
@@ -795,7 +750,7 @@ mod tests {
                     panic!("Test")
                 };
 
-                let res = interpreter.exec_func(vec![], func.clone());
+                let res = interpreter.exec_func(vec![], &func.clone());
                 println!("{interpreter:#?}");
                 println!("{res:?}");
                 (interpreter, res)

@@ -976,6 +976,7 @@ name = "repl"
 version = "0.1.0"
 dependencies = [
  "ariadne",
+ "ast",
  "clap",
  "clap-stdin",
  "color-eyre",

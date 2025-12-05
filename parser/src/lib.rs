@@ -1,10 +1,12 @@
 use std::vec::IntoIter;
 
+pub use chumsky::error::*;
 use chumsky::{
     input::{MappedInput, Stream, ValueInput},
     prelude::*,
 };
 pub use lexer;
+
 use lexer::{Token, TokenisationError};
 
 use ast::*;

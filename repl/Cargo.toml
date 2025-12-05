@@ -12,3 +12,4 @@ eyre = "0.6.12"
 ariadne = { workspace = true }
 interpreter = { workspace = true }
 parser = { workspace = true }
+ast = { workspace = true }
