@@ -1,7 +1,4 @@
-use std::{
-    io::{BufRead, BufReader, Read, Write as _},
-    rc::Rc,
-};
+use std::io::{BufRead, BufReader, Read, Write as _};
 
 use ariadne::{Color, Label, Report, ReportKind, Source};
 use clap::Parser;
