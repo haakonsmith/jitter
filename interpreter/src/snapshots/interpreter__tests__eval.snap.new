@@ -1,6 +1,6 @@
 ---
 source: interpreter/src/lib.rs
-assertion_line: 553
+assertion_line: 559
 expression: "test_interp!(\"let x = (1 + 2) * 4 / 3;\n            let y = 2 + 3 * 5;\n            let z = x + y;\")"
 ---
 (Interpreter(

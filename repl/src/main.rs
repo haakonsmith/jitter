@@ -1,5 +1,5 @@
 use std::{
-    io::{BufRead, BufReader, Read, Write as _, stdout},
+    io::{BufRead, BufReader, Read, Write as _},
     rc::Rc,
 };
 
@@ -10,141 +10,119 @@ use eyre::bail;
 use interpreter::{ExprValue, Interpreter};
 use parser::{Rich, lexer::Token};
 
-/// Simple program to greet a person
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
 struct Args {
     input: FileOrStdin,
 }
 
-pub fn main() -> color_eyre::Result<()> {
+fn main() -> color_eyre::Result<()> {
     let args = Args::parse();
 
-    let is_stdin = args.input.is_stdin();
-    if is_stdin {
-        println!("Welcome to JITTER repl");
+    if args.input.is_stdin() {
+        run_interactive(args.input)
     } else {
-        let mut buf = Vec::new();
-
-        args.input.into_reader()?.read_to_end(&mut buf)?;
-
-        let string = String::from_utf8(buf)?;
-
-        let mut interpreter = Interpreter::default();
-
-        interpreter.push_stack_frame("Root".into());
-        interpreter.declare(
-            "print".to_owned(),
-            ExprValue::native_func(Rc::new(|args| {
-                println!("{args:?}");
-
-                ExprValue::Unit
-            })),
-        );
-
-        let stmts = parse_stmts(&string)?;
-
-        match interpreter.interpret(&stmts) {
-            Ok(val) => {
-                println!("{val:?}");
-            }
-            Err(err) => {
-                println!("{err:?}");
-            }
-        }
-
-        return Ok(());
+        run_file(args.input)
     }
+}
 
-    let prompt = || -> eyre::Result<()> {
-        if !is_stdin {
-            return Ok(());
-        }
+fn run_file(input: FileOrStdin) -> color_eyre::Result<()> {
+    let mut buf = Vec::new();
+    input.into_reader()?.read_to_end(&mut buf)?;
+    let source = String::from_utf8(buf)?;
 
-        print!("> ");
-        stdout().flush()?;
+    let mut interpreter = create_interpreter();
+    let stmts = parse_stmts(&source)?;
 
-        Ok(())
-    };
-
-    prompt()?;
-
-    let reader = BufReader::new(args.input.into_reader()?).lines();
-    let mut interpreter = Interpreter::default();
-
-    interpreter.push_stack_frame("Root".into());
-    interpreter.declare(
-        "print".to_owned(),
-        ExprValue::native_func(Rc::new(|args| {
-            println!("{args:?}");
-
-            ExprValue::Unit
-        })),
-    );
-
-    let mut history = vec![];
-
-    for line in reader {
-        let var_name = line?;
-        let var_name = var_name;
-        let line = var_name;
-
-        history.push(line.clone());
-
-        if line == "@stack" {
-            let frames = interpreter.stack_frames.clone();
-            println!("{:#?}", frames);
-            prompt()?;
-            continue;
-        }
-
-        let stmts = parse_stmts(&line)?;
-
-        match interpreter.interpret(&stmts) {
-            Err(e) => {
-                println!("{e}");
-            }
-            Ok(val) => {
-                if !matches!(val, ExprValue::Unit) {
-                    println!("{val}");
-                }
-            }
-        };
-
-        prompt()?;
+    match interpreter.interpret(&stmts) {
+        Ok(val) => println!("{val:?}"),
+        Err(err) => println!("{err:?}"),
     }
 
     Ok(())
+}
+
+fn run_interactive(input: FileOrStdin) -> color_eyre::Result<()> {
+    println!("Welcome to JITTER repl");
+
+    let mut interpreter = create_interpreter();
+    let reader = BufReader::new(input.into_reader()?).lines();
+
+    print_prompt()?;
+
+    for line in reader {
+        let line = line?;
+
+        if handle_repl_command(&line, &interpreter) {
+            print_prompt()?;
+            continue;
+        }
+
+        match parse_stmts(&line) {
+            Ok(stmts) => match interpreter.interpret(&stmts) {
+                Ok(ExprValue::Unit) => {}
+                Ok(val) => println!("{val}"),
+                Err(e) => println!("{e}"),
+            },
+            Err(e) => println!("{e}"),
+        }
+
+        print_prompt()?;
+    }
+
+    Ok(())
+}
+
+fn create_interpreter() -> Interpreter {
+    let mut interpreter = Interpreter::default();
+
+    interpreter.add_root_frame();
+    interpreter.load_stdlib();
+
+    interpreter
+}
+
+fn print_prompt() -> eyre::Result<()> {
+    print!("> ");
+    std::io::stdout().flush()?;
+    Ok(())
+}
+
+fn handle_repl_command(line: &str, interpreter: &Interpreter) -> bool {
+    match line {
+        "@stack" => {
+            println!("{:#?}", interpreter.stack_frames);
+            true
+        }
+        _ => false,
+    }
 }
 
 fn parse_stmts(source: &str) -> color_eyre::Result<Vec<ast::Stmt>> {
     let tokens = match parser::tokenise(source) {
         Ok(tokens) => tokens,
         Err(e) => {
-            build_report(source, e)?;
-
-            bail!("Error");
+            print_lexer_error(source, e)?;
+            bail!("Tokenisation error");
         }
     };
 
     let (stmts, errors) = parser::parse(tokens).into_output_errors();
 
-    let stmts = match (stmts, &errors[..]) {
-        (Some(stmts), []) => stmts,
+    match (stmts, &errors[..]) {
+        (Some(stmts), []) => Ok(stmts),
         (_, errs) => {
             for e in errs {
-                build_parse_report(source, e)?;
+                print_parse_error(source, e)?;
             }
-
-            bail!("Error");
+            bail!("Parse error");
         }
-    };
-
-    Ok(stmts)
+    }
 }
 
-fn build_parse_report(source: &str, e: &Rich<Token>) -> color_eyre::Result<()> {
+fn print_parse_error(source: &str, e: &Rich<Token>) -> color_eyre::Result<()> {
     Report::build(ReportKind::Error, ("repl", e.span().into_range()))
+        .with_message("Failed to parse")
         .with_label(
             Label::new(("repl", e.span().into_range()))
                 .with_message(e.reason().to_string())
@@ -155,24 +133,26 @@ fn build_parse_report(source: &str, e: &Rich<Token>) -> color_eyre::Result<()> {
                 .with_message(format!("while parsing this {label}"))
                 .with_color(Color::Yellow)
         }))
-        .with_message(format!("Failed to parse"))
         .finish()
         .eprint(("repl", Source::from(source)))?;
 
     Ok(())
 }
 
-fn build_report(line: &str, e: parser::lexer::TokenisationError<'_>) -> color_eyre::Result<()> {
+fn print_lexer_error(
+    source: &str,
+    e: parser::lexer::TokenisationError<'_>,
+) -> color_eyre::Result<()> {
     Report::build(ReportKind::Error, ("repl", e.span.clone()))
         .with_code(3)
+        .with_message(format!("{e}"))
         .with_label(
             Label::new(("repl", e.span.clone()))
-                .with_message(format!("found unexpected token"))
+                .with_message("found unexpected token")
                 .with_color(Color::Red),
         )
-        .with_message(format!("{e}"))
         .finish()
-        .eprint(("repl", Source::from(line)))?;
+        .eprint(("repl", Source::from(source)))?;
 
     Ok(())
 }

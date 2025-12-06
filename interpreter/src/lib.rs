@@ -167,8 +167,24 @@ impl fmt::Debug for Interpreter {
 }
 
 impl Interpreter {
+    pub fn add_root_frame(&mut self) {
+        self.push_stack_frame("<root>".into());
+    }
+
+    pub fn load_stdlib(&mut self) {
+        self.declare(
+            "print".to_owned(),
+            ExprValue::native_func(Rc::new(|args| {
+                println!("{args:?}");
+
+                ExprValue::Unit
+            })),
+        );
+    }
+
     fn exec_func(
         &mut self,
+        call_name: String,
         args: Vec<ExprValue>,
         function: &FunctionInner,
     ) -> Result<ExprValue, WalkingError> {
@@ -185,7 +201,7 @@ impl Interpreter {
                     ));
                 }
 
-                let res = self.in_stack_frame("Anonymous function".to_string(), |this| {
+                let res = self.in_stack_frame(call_name, |this| {
                     for (arg, label) in args.into_iter().zip(arg_labels.iter()) {
                         this.declare(label.clone(), arg);
                     }
@@ -279,6 +295,22 @@ impl Interpreter {
         })
     }
 
+    pub fn lookup_call(
+        &mut self,
+        name: &str,
+        args: Vec<ExprValue>,
+    ) -> Result<ExprValue, WalkingError> {
+        let func = self
+            .lookup(name)
+            .ok_or_else(|| WalkingError::MissingVariable(name.to_string()))?;
+
+        let ExprValue::Function(func) = func.clone() else {
+            return Err(WalkingError::InvalidDataType("Function".to_string()));
+        };
+
+        self.exec_func(name.to_string(), args, &func)
+    }
+
     pub fn assign(&mut self, name: &str, value: ExprValue) -> Result<(), WalkingError> {
         let var = self
             .stack_frames
@@ -323,8 +355,17 @@ impl Interpreter {
                     evaled_args.push(self.eval(arg)?);
                 }
 
-                match self.eval(reciever)? {
-                    EV::Function(ref func) => self.exec_func(evaled_args, func),
+                // If receiver is an identifier, use lookup_call for better stack traces
+                if let E::Ident(name) = reciever.as_ref() {
+                    return self.lookup_call(name, evaled_args);
+                }
+
+                // Otherwise evaluate the receiver expression
+                let receiver_val = self.eval(reciever)?;
+                match receiver_val {
+                    EV::Function(ref func) => {
+                        self.exec_func("<anonymous>".to_string(), evaled_args, func)
+                    }
                     _ => Err(WalkingError::InvalidDataType("Function".to_string())),
                 }
             }
@@ -449,7 +490,8 @@ impl Interpreter {
                     evaled_args.push(self.eval(arg)?);
                 }
 
-                match self.eval(reciever)? {
+                let receiver_val = self.eval(reciever)?;
+                match receiver_val {
                     EV::Object(obj_data) => {
                         let Some(member) = obj_data.members.get(method) else {
                             return Err(WalkingError::MissingField(method.clone()));
@@ -459,7 +501,7 @@ impl Interpreter {
                             return Err(WalkingError::InvalidDataType("Function".into()));
                         };
 
-                        self.exec_func(evaled_args, func)
+                        self.exec_func(method.clone(), evaled_args, func)
                     }
                     _ => Err(WalkingError::InvalidDataType("Object".to_string())),
                 }
@@ -729,11 +771,7 @@ mod tests {
 
                 assert_eq!(res, Ok(ExprValue::Unit));
 
-                let ExprValue::Function(func) = interpreter.lookup("main").unwrap().clone() else {
-                    panic!("Test")
-                };
-
-                let res = interpreter.exec_func(vec![], &func);
+                let res = interpreter.lookup_call("main", vec![]);
                 println!("{interpreter:#?}");
                 println!("{res:?}");
                 (interpreter, res)
