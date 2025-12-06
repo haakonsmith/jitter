@@ -40,7 +40,7 @@ where
             choice((
                 struct_init,
                 select! {
-                    Token::Float(n) => Expr::Float(n),
+                    Token::Float(n) => Expr::Float(ast::OrderedFloat(n)),
                     Token::Integer(n) => Expr::Integer(n),
                     Token::Ident(n) => Expr::Ident(n.to_owned()),
                     Token::True => Expr::Bool(true),

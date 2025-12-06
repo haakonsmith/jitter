@@ -8,7 +8,7 @@ edition = "2024"
 enumset = { version = "1.1.10", features = ["serde"] }
 parser = { path = "../parser" }
 ast = { path = "../ast" }
-serde = { version = "1.0.228", optional = true , features = ["derive"] }
+serde = { version = "1.0.228", optional = true , features = ["derive", "rc"] }
 thiserror = "2.0.12"
 
 [features]

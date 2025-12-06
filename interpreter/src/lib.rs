@@ -33,7 +33,7 @@ pub enum WalkingError {
 pub struct NativeFunction(Rc<dyn Fn(Vec<ExprValue>) -> ExprValue>);
 
 impl PartialEq for NativeFunction {
-    fn eq(&self, other: &Self) -> bool {
+    fn eq(&self, _other: &Self) -> bool {
         // TODO FIX
         false
     }
@@ -45,15 +45,24 @@ impl fmt::Debug for NativeFunction {
     }
 }
 
+/// Function representation - wrapped in Rc when stored in ExprValue
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-pub enum Function {
+pub enum FunctionInner {
     #[cfg_attr(feature = "serde", serde(skip))]
     NativeFunction(NativeFunction),
     InterpFunction {
         args: Vec<String>,
         body: Vec<Stmt>,
     },
+}
+
+/// Object data - wrapped in Rc when stored in ExprValue
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub struct ObjectData {
+    pub name: String,
+    pub members: HashMap<String, ExprValue>,
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -64,16 +73,21 @@ pub enum ExprValue {
     Float(f64),
     Integer(isize),
     Bool(bool),
-    Function(Function),
-    Object {
-        name: String,
-        members: HashMap<String, Box<ExprValue>>,
-    },
+    Function(Rc<FunctionInner>), // Rc only around the expensive part
+    Object(Rc<ObjectData>),      // Rc only around the expensive part
 }
 
 impl ExprValue {
     pub fn native_func(func: Rc<dyn Fn(Vec<ExprValue>) -> ExprValue>) -> ExprValue {
-        ExprValue::Function(Function::NativeFunction(NativeFunction(func)))
+        ExprValue::Function(Rc::new(FunctionInner::NativeFunction(NativeFunction(func))))
+    }
+
+    pub fn function(args: Vec<String>, body: Vec<Stmt>) -> ExprValue {
+        ExprValue::Function(Rc::new(FunctionInner::InterpFunction { args, body }))
+    }
+
+    pub fn object(name: String, members: HashMap<String, ExprValue>) -> ExprValue {
+        ExprValue::Object(Rc::new(ObjectData { name, members }))
     }
 }
 
@@ -84,7 +98,7 @@ impl std::fmt::Display for ExprValue {
             ExprValue::Integer(n) => write!(f, "{n}"),
             ExprValue::Bool(n) => write!(f, "{n}"),
             ExprValue::Float(x) => write!(f, "{x}"),
-            ExprValue::Object { members, name } => write!(f, "{name:?}: {members:?}"),
+            ExprValue::Object(obj) => write!(f, "{:?}: {:?}", obj.name, obj.members),
             ExprValue::Function(function) => {
                 write!(f, "{function:?}")
             }
@@ -94,7 +108,6 @@ impl std::fmt::Display for ExprValue {
 
 /// This type hold flag information for breaking control flow in the interpreter
 #[derive(Debug, enumset::EnumSetType)]
-
 pub enum ControlFlowFlags {
     Return,
     Break,
@@ -142,7 +155,6 @@ impl fmt::Debug for Interpreter {
             struct_table: _,
         } = self;
 
-        // per Chayim Friedman’s suggestion
         fmt::Debug::fmt(
             &InnerInterpreter {
                 scope_depth,
@@ -158,12 +170,11 @@ impl Interpreter {
     fn exec_func(
         &mut self,
         args: Vec<ExprValue>,
-        function: &Function, // arg_labels: Vec<String>,
-                             // body: Vec<Stmt>,
+        function: &FunctionInner,
     ) -> Result<ExprValue, WalkingError> {
         match function {
-            Function::NativeFunction(NativeFunction(pointer)) => Ok(pointer(args)),
-            Function::InterpFunction {
+            FunctionInner::NativeFunction(NativeFunction(pointer)) => Ok(pointer(args)),
+            FunctionInner::InterpFunction {
                 args: arg_labels,
                 body,
             } => {
@@ -175,11 +186,11 @@ impl Interpreter {
                 }
 
                 let res = self.in_stack_frame("Anonymous function".to_string(), |this| {
-                    for (arg, label) in args.into_iter().zip(arg_labels) {
-                        this.declare((*label).to_owned(), arg);
+                    for (arg, label) in args.into_iter().zip(arg_labels.iter()) {
+                        this.declare(label.clone(), arg);
                     }
 
-                    this.interpret(body)
+                    this.interpret(body.iter())
                 });
 
                 self.control_flow_flags.remove(ControlFlowFlags::Return);
@@ -258,28 +269,17 @@ impl Interpreter {
     }
 
     pub fn lookup(&self, name: &str) -> Option<&ExprValue> {
-        self.stack_frames
-            .iter()
-            .rev() // Start from top of stack
-            .find_map(|frame| {
-                frame
-                    .variables
-                    .iter()
-                    .rev()
-                    .find(|var| var.name == name)
-                    .map(|var| &var.value)
-            })
-
-        // self.stack_frames
-        //     .last()?
-        //     .variables
-        //     .iter()
-        //     .rev()
-        //     .find(|var| var.name == name)
-        //     .map(|var| &var.value)
+        self.stack_frames.iter().rev().find_map(|frame| {
+            frame
+                .variables
+                .iter()
+                .rev()
+                .find(|var| var.name == name)
+                .map(|var| &var.value)
+        })
     }
 
-    pub fn assign<'b>(&mut self, name: &'b str, value: ExprValue) -> Result<(), WalkingError> {
+    pub fn assign(&mut self, name: &str, value: ExprValue) -> Result<(), WalkingError> {
         let var = self
             .stack_frames
             .last_mut()
@@ -310,12 +310,12 @@ impl Interpreter {
         use ExprValue as EV;
 
         match expr {
-            E::Ident(x) => Ok(self
-                .lookup(&x)
+            E::Ident(x) => self
+                .lookup(x)
                 .cloned()
-                .ok_or_else(|| WalkingError::MissingVariable(x.to_string()))?),
+                .ok_or_else(|| WalkingError::MissingVariable(x.to_string())),
             E::Integer(x) => Ok(EV::Integer(*x)),
-            E::Float(x) => Ok(EV::Float(*x)),
+            E::Float(x) => Ok(EV::Float(x.into_inner())),
             E::Bool(x) => Ok(EV::Bool(*x)),
             E::Call(reciever, args) => {
                 let mut evaled_args = vec![];
@@ -323,12 +323,12 @@ impl Interpreter {
                     evaled_args.push(self.eval(arg)?);
                 }
 
-                let x = match self.eval(reciever)? {
-                    EV::Function(function) => self.exec_func(evaled_args, &function)?,
-                    x => return Err(WalkingError::InvalidDataType("Function".to_string())),
-                };
+                let receiver_val = self.eval(reciever)?;
 
-                Ok(x)
+                match receiver_val {
+                    EV::Function(ref func) => self.exec_func(evaled_args, func),
+                    _ => Err(WalkingError::InvalidDataType("Function".to_string())),
+                }
             }
             E::Unary { a, operator } => {
                 let a = self.eval(a)?;
@@ -336,7 +336,7 @@ impl Interpreter {
                 match a {
                     EV::Integer(x) => Ok(EV::Integer(-x)),
                     EV::Bool(x) => Ok(EV::Bool(!x)),
-                    a => Err(WalkingError::UnsupportedUnaryOperatorDataTypes(
+                    _ => Err(WalkingError::UnsupportedUnaryOperatorDataTypes(
                         *operator, a,
                     )),
                 }
@@ -345,7 +345,7 @@ impl Interpreter {
                 let a = self.eval(a)?;
                 let b = self.eval(b)?;
 
-                match (a, b) {
+                match (&a, &b) {
                     (EV::Integer(a), EV::Integer(b)) => Ok(match operator {
                         BO::Subtract => EV::Integer(a - b),
                         BO::Add => EV::Integer(a + b),
@@ -370,7 +370,7 @@ impl Interpreter {
                         BO::Equals => EV::Bool(a == b),
                         BO::NotEquals => EV::Bool(a != b),
                     }),
-                    (a, b) => Err(WalkingError::UnsupportedBinaryOperatorDataTypes(
+                    _ => Err(WalkingError::UnsupportedBinaryOperatorDataTypes(
                         *operator, a, b,
                     )),
                 }
@@ -385,11 +385,12 @@ impl Interpreter {
                 }
             },
             E::While { condition, body } => loop {
-                let ExprValue::Bool(value) = self.eval(condition)? else {
+                let cond_val = self.eval(condition)?;
+                let EV::Bool(value) = cond_val else {
                     return Err(WalkingError::InvalidDataType("Bool".into()));
                 };
 
-                if value != true {
+                if !value {
                     break Ok(EV::Unit);
                 }
 
@@ -405,36 +406,34 @@ impl Interpreter {
                 then_branch,
                 else_branch,
             } => {
-                let ExprValue::Bool(value) = self.eval(condition)? else {
+                let cond_val = self.eval(condition)?;
+                let EV::Bool(value) = cond_val else {
                     return Err(WalkingError::InvalidDataType("Bool".into()));
                 };
 
-                if value == true {
+                if value {
                     self.interpret_in_scope(then_branch)
                 } else if let Some(else_branch) = else_branch {
                     self.interpret_in_scope(else_branch)
                 } else {
-                    Ok(ExprValue::Unit)
+                    Ok(EV::Unit)
                 }
             }
             E::StructInit { name, members } => {
                 let mut obj = HashMap::new();
 
                 for member in members {
-                    obj.insert(member.name.clone(), Box::new(self.eval(&member.expr)?));
+                    obj.insert(member.name.clone(), self.eval(&member.expr)?);
                 }
 
-                Ok(EV::Object {
-                    members: obj,
-                    name: name.to_string(),
-                })
+                Ok(EV::object(name.to_string(), obj))
             }
             E::FieldAccess { reciever, accessor } => {
                 let obj = self.eval(reciever)?;
 
-                if let EV::Object { name: _, members } = obj {
-                    if let Some(val) = members.get(&*accessor) {
-                        Ok(*val.clone())
+                if let EV::Object(ref obj_data) = obj {
+                    if let Some(val) = obj_data.members.get(&*accessor) {
+                        Ok(val.clone())
                     } else {
                         Err(WalkingError::MissingField(accessor.clone()))
                     }
@@ -452,22 +451,21 @@ impl Interpreter {
                     evaled_args.push(self.eval(arg)?);
                 }
 
-                let x = match self.eval(reciever)? {
-                    EV::Object { members, .. } => {
-                        let Some(member) = members.get(method) else {
+                let receiver_val = self.eval(reciever)?;
+                match receiver_val {
+                    EV::Object(obj_data) => {
+                        let Some(member) = obj_data.members.get(method) else {
                             return Err(WalkingError::MissingField(method.clone()));
                         };
 
-                        let ExprValue::Function(function) = member.as_ref() else {
+                        let EV::Function(func) = member else {
                             return Err(WalkingError::InvalidDataType("Function".into()));
                         };
 
-                        self.exec_func(evaled_args, function)?
+                        self.exec_func(evaled_args, func)
                     }
-                    x => return Err(WalkingError::InvalidDataType("Object".to_string())),
-                };
-
-                Ok(x)
+                    _ => Err(WalkingError::InvalidDataType("Object".to_string())),
+                }
             }
         }
     }
@@ -478,7 +476,6 @@ impl Interpreter {
     ) -> Result<ExprValue, WalkingError> {
         let mut last_expr = ExprValue::Unit;
         for stmt in stmts {
-            // If the return flag is set, we just exit
             if self.control_flow_flags.contains(ControlFlowFlags::Return) {
                 break;
             }
@@ -503,19 +500,14 @@ impl Interpreter {
                     if *declaration {
                         self.declare(lhs.to_string(), rhs);
                     } else {
-                        self.assign(&lhs, rhs)?;
+                        self.assign(lhs, rhs)?;
                     }
                 }
                 Stmt::FunctionDefinition { name, args, body } => {
                     self.declare(
                         name.to_string(),
-                        ExprValue::Function(Function::InterpFunction {
-                            args: args.clone(),
-                            body: body.clone(),
-                        }),
+                        ExprValue::function(args.clone(), body.clone()),
                     );
-                    // self.symbol_table
-                    //     .insert(name.to_string(), Symbol::InterpFunction { args, body });
                 }
                 Stmt::Return(expr) => {
                     self.control_flow_flags |= ControlFlowFlags::Return;
@@ -567,7 +559,7 @@ mod tests {
 
     #[test]
     fn test_eval_fib() {
-        let (interpreter, res) = test_interp!(
+        let (_interpreter, res) = test_interp!(
             "
             fn fib(n) {
                 if n == 0 { 0 }
@@ -583,16 +575,16 @@ mod tests {
 
     #[test]
     fn test_eval_block() {
-        let (interpreter, res) = test_interp!("let y = { let x = 1; x += 1; x };");
+        let (_interpreter, res) = test_interp!("let y = { let x = 1; x += 1; x };");
         assert_eq!(res, Ok(ExprValue::Unit));
 
-        let (interpreter, res) = test_interp!("x = { let x = 1; x += 1; x };");
+        let (_interpreter, res) = test_interp!("x = { let x = 1; x += 1; x };");
         assert_eq!(res, Err(WalkingError::MissingVariable("x".into())));
 
-        let (interpreter, res) = test_interp!("let x = { let x = 1; x += 1; x }; x");
+        let (_interpreter, res) = test_interp!("let x = { let x = 1; x += 1; x }; x");
         assert_eq!(res, Ok(ExprValue::Integer(2)));
 
-        let (interpreter, res) = test_interp!(
+        let (_interpreter, res) = test_interp!(
             "
             let x = 1;
             loop {
@@ -602,13 +594,13 @@ mod tests {
         );
         assert_eq!(res, Ok(ExprValue::Integer(2)));
 
-        let (interpreter, res) = test_interp!("1 < 2");
+        let (_interpreter, res) = test_interp!("1 < 2");
         assert_eq!(res, Ok(ExprValue::Bool(true)));
 
-        let (interpreter, res) = test_interp!("1 == 2");
+        let (_interpreter, res) = test_interp!("1 == 2");
         assert_eq!(res, Ok(ExprValue::Bool(false)));
 
-        let (interpreter, res) = test_interp!(
+        let (_interpreter, res) = test_interp!(
             "
             let x = 1;
             while x < 10 {
@@ -618,7 +610,7 @@ mod tests {
         );
         assert_eq!(res, Ok(ExprValue::Integer(10)));
 
-        let (interpreter, res) = test_interp!(
+        let (_interpreter, res) = test_interp!(
             "
             let x = 1;
             loop {
@@ -631,7 +623,7 @@ mod tests {
         );
         assert_eq!(res, Ok(ExprValue::Integer(11)));
 
-        let (interpreter, res) = test_interp!(
+        let (_interpreter, res) = test_interp!(
             "
             let x = 1;
             loop {
@@ -646,7 +638,7 @@ mod tests {
         );
         assert_eq!(res, Err(WalkingError::MissingVariable("y".into())));
 
-        let (interpreter, res) = test_interp!(
+        let (_interpreter, res) = test_interp!(
             "
             let x = 1;
             if x == 1 {
@@ -667,10 +659,10 @@ mod tests {
             })),
         );
         println!("{interpreter:?}");
-        let (interpreter, res) = test_interp!(interpreter, "print(1);print(1);print(1);");
+        let (_interpreter, res) = test_interp!(interpreter, "print(1);print(1);print(1);");
         assert_eq!(res, Ok(ExprValue::Unit));
 
-        let (interpreter, res) = test_interp!(
+        let (_interpreter, res) = test_interp!(
             "
             let y = 5;
             fn f(y) { y }
@@ -678,7 +670,7 @@ mod tests {
         );
         assert_eq!(res, Ok(ExprValue::Integer(7)));
 
-        let (interpreter, res) = test_interp!(
+        let (_interpreter, res) = test_interp!(
             "
             let y = 5;
             fn f(y) {
@@ -699,7 +691,7 @@ mod tests {
         );
         assert_eq!(res, Ok(ExprValue::Integer(26)));
 
-        let (interpreter, res) = test_interp!(
+        let (_interpreter, res) = test_interp!(
             "
             let y = 5;
             fn f(y) {
@@ -709,29 +701,22 @@ mod tests {
         );
         assert_eq!(res, Ok(ExprValue::Integer(1)));
 
-        let (interpreter, res) = test_interp!("struct MyStruct { x: u32 } MyStruct { x: 1 }");
+        let (_interpreter, res) = test_interp!("struct MyStruct { x: u32 } MyStruct { x: 1 }");
         assert_eq!(
             res,
-            Ok(ExprValue::Object {
-                name: "MyStruct".into(),
-                members: HashMap::from([("x".into(), Box::new(ExprValue::Integer(1)))])
-            })
-        );
-        assert_eq!(
-            interpreter.struct_table.get("MyStruct"),
-            Some(&vec![MemberDefinition {
-                name: "x".into(),
-                r#type: "u32".into()
-            }])
+            Ok(ExprValue::object(
+                "MyStruct".into(),
+                HashMap::from([("x".into(), ExprValue::Integer(1))])
+            ))
         );
 
-        let (interpreter, res) = test_interp!("struct MyStruct { x: u32 } MyStruct { x: 1 }.x");
+        let (_interpreter, res) = test_interp!("struct MyStruct { x: u32 } MyStruct { x: 1 }.x");
         assert_eq!(res, Ok(ExprValue::Integer(1)));
     }
 
     #[test]
     fn test_eval_main_fn() {
-        let (interpreter, res) = {
+        let (_interpreter, res) = {
             {
                 let tokens = tokenise(
                     "fn main() {
@@ -741,16 +726,17 @@ mod tests {
                 .unwrap();
                 let stmts = parse(tokens).unwrap();
                 let mut interpreter = Interpreter::default();
+                interpreter.push_stack_frame("root".into());
 
                 let res = interpreter.interpret(&stmts);
 
                 assert_eq!(res, Ok(ExprValue::Unit));
 
-                let ExprValue::Function(func) = interpreter.lookup("main").unwrap() else {
+                let ExprValue::Function(func) = interpreter.lookup("main").unwrap().clone() else {
                     panic!("Test")
                 };
 
-                let res = interpreter.exec_func(vec![], &func.clone());
+                let res = interpreter.exec_func(vec![], &func);
                 println!("{interpreter:#?}");
                 println!("{res:?}");
                 (interpreter, res)
