@@ -208,7 +208,7 @@ impl Interpreter {
 
         self.stack_frames.push(StackFrame {
             label,
-            variables: vec![],
+            variables: Vec::with_capacity(1),
         });
     }
 
@@ -318,14 +318,12 @@ impl Interpreter {
             E::Float(x) => Ok(EV::Float(x.into_inner())),
             E::Bool(x) => Ok(EV::Bool(*x)),
             E::Call(reciever, args) => {
-                let mut evaled_args = vec![];
+                let mut evaled_args = Vec::with_capacity(args.len());
                 for arg in args {
                     evaled_args.push(self.eval(arg)?);
                 }
 
-                let receiver_val = self.eval(reciever)?;
-
-                match receiver_val {
+                match self.eval(reciever)? {
                     EV::Function(ref func) => self.exec_func(evaled_args, func),
                     _ => Err(WalkingError::InvalidDataType("Function".to_string())),
                 }
@@ -446,13 +444,12 @@ impl Interpreter {
                 method,
                 args,
             } => {
-                let mut evaled_args = vec![];
+                let mut evaled_args = Vec::with_capacity(args.len());
                 for arg in args {
                     evaled_args.push(self.eval(arg)?);
                 }
 
-                let receiver_val = self.eval(reciever)?;
-                match receiver_val {
+                match self.eval(reciever)? {
                     EV::Object(obj_data) => {
                         let Some(member) = obj_data.members.get(method) else {
                             return Err(WalkingError::MissingField(method.clone()));
