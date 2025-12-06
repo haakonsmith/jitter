@@ -1,10 +1,11 @@
 ---
 source: parser/src/lib.rs
-assertion_line: 480
 expression: "test_parse!(\"let x = { 1 + 2 };\")"
 ---
 - Assignment:
-    lhs: x
+    target:
+      Pattern:
+        Ident: x
     rhs:
       Block:
         - Expr:

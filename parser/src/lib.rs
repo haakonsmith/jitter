@@ -207,8 +207,25 @@ where
     E: Parser<'tokens, I, Expr, extra::Err<Rich<'tokens, Token<'src>>>> + Clone + 'tokens,
     S: Parser<'tokens, I, Stmt, extra::Err<Rich<'tokens, Token<'src>>>> + Clone + 'tokens,
 {
-    // Compound assignment: x += 1, x *= 2, etc.
-    let compound_assignment = select! { Token::Ident(name) => name }
+    // Parse an LValue (place expression for assignment targets)
+    let lvalue = expr
+        .clone()
+        .try_map(|e, span| match e {
+            Expr::Ident(name) => Ok(LValue::Ident(name)),
+            Expr::FieldAccess { reciever, accessor } => Ok(LValue::Field {
+                receiver: reciever,
+                field: accessor,
+            }),
+            _ => Err(Rich::custom(
+                span,
+                "expected assignable place (identifier or field access)",
+            )),
+        })
+        .boxed();
+
+    // Compound assignment: x += 1, obj.field *= 2, etc.
+    let compound_assignment = lvalue
+        .clone()
         .then(choice((
             just(Token::DivideEquals).to(BinaryOperator::Divide),
             just(Token::MultiplyEquals).to(BinaryOperator::Multiply),
@@ -218,24 +235,31 @@ where
         .then(expr.clone())
         .then_ignore(just(Token::Semicolon))
         .map(|((lhs, op), rhs)| Stmt::Assignment {
+            target: AssignmentTarget::LValue(lhs.clone()),
+            rhs: Expr::binary(lhs.to_expr(), rhs, op),
             declaration: false,
-            lhs: lhs.to_owned(),
-            rhs: Expr::binary(Expr::Ident(lhs.to_owned()), rhs, op),
         })
         .boxed();
 
-    // Let binding: let x = 1
+    // Assignment or let binding: [let] lvalue = expr;
+    // We parse lvalue and convert simple identifiers to Pattern if needed
     let binding = just(Token::Let)
         .or_not()
-        .map(|e| e.is_some())
-        .then(select! { Token::Ident(name) => name.to_owned() })
+        .then(lvalue.clone())
         .then_ignore(just(Token::Equals))
         .then(expr.clone())
         .then_ignore(just(Token::Semicolon))
-        .map(|((declaration, lhs), rhs)| Stmt::Assignment {
-            lhs,
-            rhs,
-            declaration,
+        .map(|((let_token, lval), rhs)| {
+            // Convert simple identifier LValues to Patterns for consistency
+            let target = match lval {
+                LValue::Ident(name) => AssignmentTarget::Pattern(Pattern::Ident(name)),
+                other => AssignmentTarget::LValue(other),
+            };
+            Stmt::Assignment {
+                target,
+                rhs,
+                declaration: let_token.is_some(),
+            }
         })
         .boxed();
 
@@ -735,5 +759,42 @@ mod tests {
     fn test_nested_field_method_call() {
         // Field access followed by method call with nested arguments
         insta::assert_yaml_snapshot!(test_parse!("obj.field.process(x.y, a.b())"));
+    }
+
+    #[test]
+    fn test_field_assignment() {
+        // Simple field assignment
+        insta::assert_yaml_snapshot!(test_parse!("obj.field = 5;"));
+    }
+
+    #[test]
+    fn test_nested_field_assignment() {
+        // Nested field assignment
+        insta::assert_yaml_snapshot!(test_parse!("obj.inner.field = 10;"));
+    }
+
+    #[test]
+    fn test_compound_field_assignment() {
+        // Compound field assignment
+        insta::assert_yaml_snapshot!(test_parse!("obj.field += 1;"));
+        insta::assert_yaml_snapshot!(test_parse!("obj.field *= 2;"));
+    }
+
+    #[test]
+    fn test_let_with_identifier() {
+        // Let binding with simple identifier
+        insta::assert_yaml_snapshot!(test_parse!("let x = 5;"));
+    }
+
+    #[test]
+    fn test_assignment_without_let() {
+        // Assignment without let
+        insta::assert_yaml_snapshot!(test_parse!("x = 10;"));
+    }
+
+    #[test]
+    fn test_mixed_assignments() {
+        // Mix of let, field assignment, and regular assignment
+        insta::assert_yaml_snapshot!(test_parse!("let obj = Thing { x: 1 }; obj.x = 2; y = 3;"));
     }
 }

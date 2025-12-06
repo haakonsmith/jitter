@@ -1,9 +1,11 @@
 ---
 source: parser/src/lib.rs
-expression: "test_parse!(\"let x = 1;\n        while x < 10 {\n            x += 1;\n        };\n        x\")"
+expression: "test_parse!(\"let x = 1;\n        while x < 10 {\n            x += 1;\n        }\n        x\")"
 ---
 - Assignment:
-    lhs: x
+    target:
+      Pattern:
+        Ident: x
     rhs:
       Integer: 1
     declaration: true
@@ -18,7 +20,9 @@ expression: "test_parse!(\"let x = 1;\n        while x < 10 {\n            x += 
           operator: LessThan
       body:
         - Assignment:
-            lhs: x
+            target:
+              LValue:
+                Ident: x
             rhs:
               Binary:
                 a:

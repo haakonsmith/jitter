@@ -8,7 +8,9 @@ expression: "test_parse!(\"fn compute(x) { let y = x + 1; y * 2 }\")"
       - x
     body:
       - Assignment:
-          lhs: y
+          target:
+            Pattern:
+              Ident: y
           rhs:
             Binary:
               a:

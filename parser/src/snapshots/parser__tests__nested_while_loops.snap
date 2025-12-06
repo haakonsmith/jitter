@@ -1,6 +1,6 @@
 ---
 source: parser/src/lib.rs
-expression: "test_parse!(\"while 1 { while 2 { let x = 3 } }\")"
+expression: "test_parse!(\"while 1 { while 2 { let x = 3; } }\")"
 ---
 - Expr:
     While:
@@ -13,7 +13,9 @@ expression: "test_parse!(\"while 1 { while 2 { let x = 3 } }\")"
                 Integer: 2
               body:
                 - Assignment:
-                    lhs: x
+                    target:
+                      Pattern:
+                        Ident: x
                     rhs:
                       Integer: 3
                     declaration: true

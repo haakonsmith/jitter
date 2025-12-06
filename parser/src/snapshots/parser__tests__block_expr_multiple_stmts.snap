@@ -1,19 +1,24 @@
 ---
 source: parser/src/lib.rs
-assertion_line: 492
 expression: "test_parse!(\"let x = { let y = 1; let z = 2; y + z };\")"
 ---
 - Assignment:
-    lhs: x
+    target:
+      Pattern:
+        Ident: x
     rhs:
       Block:
         - Assignment:
-            lhs: y
+            target:
+              Pattern:
+                Ident: y
             rhs:
               Integer: 1
             declaration: true
         - Assignment:
-            lhs: z
+            target:
+              Pattern:
+                Ident: z
             rhs:
               Integer: 2
             declaration: true

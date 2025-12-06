@@ -1,16 +1,20 @@
 ---
 source: parser/src/lib.rs
-expression: "test_parse!(\"let a = 5; a; a += 10; while a { a -= 1 }\")"
+expression: "test_parse!(\"let a = 5; a; a += 10; while a { a -= 1; }\")"
 ---
 - Assignment:
-    lhs: a
+    target:
+      Pattern:
+        Ident: a
     rhs:
       Integer: 5
     declaration: true
 - Expr:
     Ident: a
 - Assignment:
-    lhs: a
+    target:
+      LValue:
+        Ident: a
     rhs:
       Binary:
         a:
@@ -25,7 +29,9 @@ expression: "test_parse!(\"let a = 5; a; a += 10; while a { a -= 1 }\")"
         Ident: a
       body:
         - Assignment:
-            lhs: a
+            target:
+              LValue:
+                Ident: a
             rhs:
               Binary:
                 a:

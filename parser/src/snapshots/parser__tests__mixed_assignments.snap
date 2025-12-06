@@ -1,0 +1,33 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"let obj = Thing { x: 1 }; obj.x = 2; y = 3;\")"
+---
+- Assignment:
+    target:
+      Pattern:
+        Ident: obj
+    rhs:
+      StructInit:
+        name: Thing
+        members:
+          - name: x
+            expr:
+              Integer: 1
+    declaration: true
+- Assignment:
+    target:
+      LValue:
+        Field:
+          receiver:
+            Ident: obj
+          field: x
+    rhs:
+      Integer: 2
+    declaration: false
+- Assignment:
+    target:
+      Pattern:
+        Ident: y
+    rhs:
+      Integer: 3
+    declaration: false

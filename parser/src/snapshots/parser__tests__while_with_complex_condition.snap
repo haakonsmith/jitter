@@ -1,6 +1,6 @@
 ---
 source: parser/src/lib.rs
-expression: "test_parse!(\"while x + 1 { y *= 2 }\")"
+expression: "test_parse!(\"while x + 1 { y *= 2; }\")"
 ---
 - Expr:
     While:
@@ -13,7 +13,9 @@ expression: "test_parse!(\"while x + 1 { y *= 2 }\")"
           operator: Add
       body:
         - Assignment:
-            lhs: y
+            target:
+              LValue:
+                Ident: y
             rhs:
               Binary:
                 a:

@@ -1,6 +1,8 @@
 use std::{collections::HashMap, fmt, rc::Rc};
 
-use ast::{BinaryOperator, Expr, MemberDefinition, Stmt, UnaryOperator};
+use ast::{
+    AssignmentTarget, BinaryOperator, Expr, LValue, MemberDefinition, Pattern, Stmt, UnaryOperator,
+};
 use enumset::EnumSet;
 
 #[cfg(feature = "serde")]
@@ -88,6 +90,30 @@ impl ExprValue {
 
     pub fn object(name: String, members: HashMap<String, ExprValue>) -> ExprValue {
         ExprValue::Object(Rc::new(ObjectData { name, members }))
+    }
+
+    /// Extract a boolean value or return an error
+    pub fn as_bool(&self) -> Result<bool, WalkingError> {
+        match self {
+            ExprValue::Bool(b) => Ok(*b),
+            _ => Err(WalkingError::InvalidDataType("Bool".to_string())),
+        }
+    }
+
+    /// Extract a function or return an error
+    pub fn as_function(&self) -> Result<&Rc<FunctionInner>, WalkingError> {
+        match self {
+            ExprValue::Function(f) => Ok(f),
+            _ => Err(WalkingError::InvalidDataType("Function".to_string())),
+        }
+    }
+
+    /// Extract an object or return an error
+    pub fn as_object(&self) -> Result<&Rc<ObjectData>, WalkingError> {
+        match self {
+            ExprValue::Object(obj) => Ok(obj),
+            _ => Err(WalkingError::InvalidDataType("Object".to_string())),
+        }
     }
 }
 
@@ -300,15 +326,14 @@ impl Interpreter {
         name: &str,
         args: Vec<ExprValue>,
     ) -> Result<ExprValue, WalkingError> {
-        let func = self
+        let value = self
             .lookup(name)
-            .ok_or_else(|| WalkingError::MissingVariable(name.to_string()))?;
+            .ok_or_else(|| WalkingError::MissingVariable(name.to_string()))?
+            .clone();
 
-        let ExprValue::Function(func) = func.clone() else {
-            return Err(WalkingError::InvalidDataType("Function".to_string()));
-        };
+        let func = value.as_function()?;
 
-        self.exec_func(name.to_string(), args, &func)
+        self.exec_func(name.to_string(), args, func)
     }
 
     pub fn assign(&mut self, name: &str, value: ExprValue) -> Result<(), WalkingError> {
@@ -334,6 +359,87 @@ impl Interpreter {
             name,
             scope_depth: self.scope_depth,
         });
+    }
+
+    /// Assign to an LValue (place expression)
+    pub fn assign_lvalue(&mut self, lvalue: &LValue, value: ExprValue) -> Result<(), WalkingError> {
+        match lvalue {
+            LValue::Ident(name) => self.assign(name, value),
+            LValue::Field { receiver, field } => {
+                // Get the object, modify it, and put it back
+                let obj = self.eval(receiver)?;
+                let obj_data = obj.as_object()?;
+
+                // Create a new object with the updated field
+                let mut new_members = obj_data.members.clone();
+                new_members.insert(field.clone(), value);
+
+                let new_obj = ExprValue::object(obj_data.name.clone(), new_members);
+
+                // Now we need to assign the new object back to wherever it came from
+                match receiver.as_ref() {
+                    Expr::Ident(name) => self.assign(name, new_obj),
+                    Expr::FieldAccess { reciever, accessor } => self.assign_lvalue(
+                        &LValue::Field {
+                            receiver: reciever.clone(),
+                            field: accessor.clone(),
+                        },
+                        new_obj,
+                    ),
+                    _ => Err(WalkingError::InvalidDataType(
+                        "Cannot assign to this expression".to_string(),
+                    )),
+                }
+            }
+            LValue::Index { .. } => Err(WalkingError::InvalidDataType(
+                "Index assignment not yet supported".to_string(),
+            )),
+        }
+    }
+
+    /// Bind a pattern to a value, declaring new variables (used in let statements)
+    pub fn bind_pattern(
+        &mut self,
+        pattern: &Pattern,
+        value: ExprValue,
+    ) -> Result<(), WalkingError> {
+        match pattern {
+            Pattern::Wildcard => Ok(()), // Discard the value
+            Pattern::Ident(name) => {
+                self.declare(name.clone(), value);
+                Ok(())
+            }
+            Pattern::LiteralInt(_) | Pattern::LiteralBool(_) => Err(WalkingError::InvalidDataType(
+                "Cannot bind to a literal pattern".to_string(),
+            )),
+            Pattern::Tuple(_) => Err(WalkingError::InvalidDataType(
+                "Tuple destructuring not yet supported".to_string(),
+            )),
+            Pattern::Struct { .. } => Err(WalkingError::InvalidDataType(
+                "Struct destructuring not yet supported".to_string(),
+            )),
+        }
+    }
+
+    /// Assign a pattern to a value, assigning to existing variables (used in assignments)
+    pub fn assign_pattern(
+        &mut self,
+        pattern: &Pattern,
+        value: ExprValue,
+    ) -> Result<(), WalkingError> {
+        match pattern {
+            Pattern::Wildcard => Ok(()), // Discard the value
+            Pattern::Ident(name) => self.assign(name, value),
+            Pattern::LiteralInt(_) | Pattern::LiteralBool(_) => Err(WalkingError::InvalidDataType(
+                "Cannot assign to a literal pattern".to_string(),
+            )),
+            Pattern::Tuple(_) => Err(WalkingError::InvalidDataType(
+                "Tuple destructuring in assignment not yet supported".to_string(),
+            )),
+            Pattern::Struct { .. } => Err(WalkingError::InvalidDataType(
+                "Struct destructuring in assignment not yet supported".to_string(),
+            )),
+        }
     }
 
     fn eval(&mut self, expr: &Expr) -> Result<ExprValue, WalkingError> {
@@ -362,12 +468,8 @@ impl Interpreter {
 
                 // Otherwise evaluate the receiver expression
                 let receiver_val = self.eval(reciever)?;
-                match receiver_val {
-                    EV::Function(ref func) => {
-                        self.exec_func("<anonymous>".to_string(), evaled_args, func)
-                    }
-                    _ => Err(WalkingError::InvalidDataType("Function".to_string())),
-                }
+                let func = receiver_val.as_function()?;
+                self.exec_func("<anonymous>".to_string(), evaled_args, func)
             }
             E::Unary { a, operator } => {
                 let a = self.eval(a)?;
@@ -425,9 +527,7 @@ impl Interpreter {
             },
             E::While { condition, body } => loop {
                 let cond_val = self.eval(condition)?;
-                let EV::Bool(value) = cond_val else {
-                    return Err(WalkingError::InvalidDataType("Bool".into()));
-                };
+                let value = cond_val.as_bool()?;
 
                 if !value {
                     break Ok(EV::Unit);
@@ -446,9 +546,7 @@ impl Interpreter {
                 else_branch,
             } => {
                 let cond_val = self.eval(condition)?;
-                let EV::Bool(value) = cond_val else {
-                    return Err(WalkingError::InvalidDataType("Bool".into()));
-                };
+                let value = cond_val.as_bool()?;
 
                 if value {
                     self.interpret_in_scope(then_branch)
@@ -469,16 +567,13 @@ impl Interpreter {
             }
             E::FieldAccess { reciever, accessor } => {
                 let obj = self.eval(reciever)?;
+                let obj_data = obj.as_object()?;
 
-                if let EV::Object(ref obj_data) = obj {
-                    if let Some(val) = obj_data.members.get(&*accessor) {
-                        Ok(val.clone())
-                    } else {
-                        Err(WalkingError::MissingField(accessor.clone()))
-                    }
-                } else {
-                    Err(WalkingError::InvalidDataType("Object".into()))
-                }
+                obj_data
+                    .members
+                    .get(&*accessor)
+                    .cloned()
+                    .ok_or_else(|| WalkingError::MissingField(accessor.clone()))
             }
             E::MethodCall {
                 reciever,
@@ -491,20 +586,16 @@ impl Interpreter {
                 }
 
                 let receiver_val = self.eval(reciever)?;
-                match receiver_val {
-                    EV::Object(obj_data) => {
-                        let Some(member) = obj_data.members.get(method) else {
-                            return Err(WalkingError::MissingField(method.clone()));
-                        };
+                let obj_data = receiver_val.as_object()?;
 
-                        let EV::Function(func) = member else {
-                            return Err(WalkingError::InvalidDataType("Function".into()));
-                        };
+                let member = obj_data
+                    .members
+                    .get(method)
+                    .ok_or_else(|| WalkingError::MissingField(method.clone()))?;
 
-                        self.exec_func(method.clone(), evaled_args, func)
-                    }
-                    _ => Err(WalkingError::InvalidDataType("Object".to_string())),
-                }
+                let func = member.as_function()?;
+
+                self.exec_func(method.clone(), evaled_args, func)
             }
         }
     }
@@ -530,16 +621,29 @@ impl Interpreter {
                 }
                 Stmt::Expr(expr) => last_expr = self.eval(expr)?,
                 Stmt::Assignment {
-                    lhs,
+                    target,
                     rhs,
                     declaration,
                 } => {
                     let rhs = self.eval(rhs)?;
 
-                    if *declaration {
-                        self.declare(lhs.to_string(), rhs);
-                    } else {
-                        self.assign(lhs, rhs)?;
+                    match target {
+                        AssignmentTarget::LValue(lvalue) => {
+                            if *declaration {
+                                // `let obj.field = 5` doesn't make sense
+                                return Err(WalkingError::InvalidDataType(
+                                    "Cannot use 'let' with field/index assignment".to_string(),
+                                ));
+                            }
+                            self.assign_lvalue(lvalue, rhs)?;
+                        }
+                        AssignmentTarget::Pattern(pattern) => {
+                            if *declaration {
+                                self.bind_pattern(pattern, rhs)?;
+                            } else {
+                                self.assign_pattern(pattern, rhs)?;
+                            }
+                        }
                     }
                 }
                 Stmt::FunctionDefinition { name, args, body } => {
