@@ -9,7 +9,7 @@ macro_rules! eval {
         let stmts = parse(tokens).unwrap();
 
         let mut interpreter = $interp;
-        interpreter.push_stack_frame("root".into());
+        interpreter.add_root_frame();
 
         let res = interpreter.interpret(&stmts);
 
@@ -112,9 +112,9 @@ fn scope_isolation() {
 #[test]
 fn native_functions() {
     let mut interpreter = Interpreter::default();
-    interpreter.push_stack_frame("Root".into());
-    interpreter.declare(
-        "print".to_owned(),
+    interpreter.add_root_frame();
+    interpreter.declare_label(
+        "print",
         ExprValue::native_func(Rc::new(|args| {
             println!("{args:?}");
             ExprValue::Unit
@@ -226,11 +226,11 @@ fn main_fn_scoping() {
     .unwrap();
     let stmts = parse(tokens).unwrap();
     let mut interpreter = Interpreter::default();
-    interpreter.push_stack_frame("root".into());
+    interpreter.add_root_frame();
 
     let res = interpreter.interpret(&stmts);
     insta::assert_ron_snapshot!("main_define", res);
 
-    let res = interpreter.lookup_call("main", vec![]);
+    let res = interpreter.lookup_call_label("main", vec![]);
     insta::assert_ron_snapshot!("main_call", res);
 }

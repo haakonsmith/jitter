@@ -13,7 +13,7 @@ const FIBONACCI_INPUT: &str = "fn fib(n) {
 fn create_interpreter() -> Interpreter {
     let mut interpreter = Interpreter::default();
 
-    interpreter.push_stack_frame("root".into());
+    interpreter.add_root_frame();
 
     interpreter
 }

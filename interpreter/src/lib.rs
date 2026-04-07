@@ -7,6 +7,10 @@ use enumset::EnumSet;
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
+use string_interner::{DefaultBackend, StringInterner, symbol::SymbolU32};
+
+pub type Symbol = SymbolU32;
+pub type Interner = StringInterner<DefaultBackend, Symbol>;
 
 #[derive(Debug, thiserror::Error, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -17,10 +21,12 @@ pub enum WalkingError {
     UnsupportedBinaryOperatorDataTypes(BinaryOperator, ExprValue, ExprValue),
     #[error("Performing {1} {0:?} is not supported")]
     UnsupportedUnaryOperatorDataTypes(UnaryOperator, ExprValue),
-    #[error("Variable '{0}' is not defined")]
+    #[error("Variable '{0:?}' is not defined")]
     MissingVariable(String),
-    #[error("Symbol '{0}' is not defined")]
-    MissingSymbol(String),
+    #[error("Symbol '{0:?}' is not defined")]
+    MissingSymbol(Option<String>),
+    #[error("Function '{0:?}' is not defined")]
+    MissingFunction(String),
     #[error("Expected {0} args, got {1}")]
     ArgumentCountMismatch(usize, usize),
 
@@ -54,7 +60,7 @@ pub enum FunctionInner {
     #[cfg_attr(feature = "serde", serde(skip))]
     NativeFunction(NativeFunction),
     InterpFunction {
-        args: Vec<String>,
+        args: Vec<Symbol>,
         body: Vec<Stmt>,
     },
 }
@@ -75,8 +81,8 @@ pub enum ExprValue {
     Float(f64),
     Integer(isize),
     Bool(bool),
-    Function(Rc<FunctionInner>), // Rc only around the expensive part
-    Object(Rc<ObjectData>),      // Rc only around the expensive part
+    Function(Rc<FunctionInner>),
+    Object(Rc<ObjectData>),
 }
 
 impl ExprValue {
@@ -84,7 +90,7 @@ impl ExprValue {
         ExprValue::Function(Rc::new(FunctionInner::NativeFunction(NativeFunction(func))))
     }
 
-    pub fn function(args: Vec<String>, body: Vec<Stmt>) -> ExprValue {
+    pub fn function(args: Vec<Symbol>, body: Vec<Stmt>) -> ExprValue {
         ExprValue::Function(Rc::new(FunctionInner::InterpFunction { args, body }))
     }
 
@@ -143,20 +149,22 @@ pub enum ControlFlowFlags {
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct StackVariable {
     value: ExprValue,
-    name: String,
+    symbol: Symbol,
     scope_depth: usize,
 }
 
 #[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct StackFrame {
-    pub label: String,
+    pub symbol: Symbol,
     pub variables: Vec<StackVariable>,
 }
 
 #[derive(Default)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Interpreter {
+    #[serde(skip)]
+    interner: StringInterner<DefaultBackend>,
     pub stack_frames: Vec<StackFrame>,
     #[serde(skip)]
     pub struct_table: HashMap<String, Vec<MemberDefinition>>,
@@ -179,6 +187,7 @@ impl fmt::Debug for Interpreter {
             control_flow_flags,
             stack_frames,
             struct_table: _,
+            interner: _,
         } = self;
 
         fmt::Debug::fmt(
@@ -194,12 +203,13 @@ impl fmt::Debug for Interpreter {
 
 impl Interpreter {
     pub fn add_root_frame(&mut self) {
-        self.push_stack_frame("<root>".into());
+        let symbol = self.interner.get_or_intern_static("<root>");
+        self.push_stack_frame(symbol);
     }
 
     pub fn load_stdlib(&mut self) {
-        self.declare(
-            "print".to_owned(),
+        self.declare_label(
+            "print",
             ExprValue::native_func(Rc::new(|args| {
                 println!("{args:?}");
 
@@ -210,26 +220,26 @@ impl Interpreter {
 
     fn exec_func(
         &mut self,
-        call_name: String,
+        symbol: Symbol,
         args: Vec<ExprValue>,
         function: &FunctionInner,
     ) -> Result<ExprValue, WalkingError> {
         match function {
             FunctionInner::NativeFunction(NativeFunction(pointer)) => Ok(pointer(args)),
             FunctionInner::InterpFunction {
-                args: arg_labels,
+                args: arg_symbols,
                 body,
             } => {
-                if arg_labels.len() != args.len() {
+                if arg_symbols.len() != args.len() {
                     return Err(WalkingError::ArgumentCountMismatch(
-                        arg_labels.len(),
+                        arg_symbols.len(),
                         args.len(),
                     ));
                 }
 
-                let res = self.in_stack_frame(call_name, |this| {
-                    for (arg, label) in args.into_iter().zip(arg_labels.iter()) {
-                        this.declare(label.clone(), arg);
+                let res = self.in_stack_frame(symbol, |this| {
+                    for (arg, label) in args.into_iter().zip(arg_symbols.iter()) {
+                        this.declare(*label, arg);
                     }
 
                     this.interpret(body.iter())
@@ -242,14 +252,14 @@ impl Interpreter {
         }
     }
 
-    pub fn push_stack_frame(&mut self, label: String) {
+    fn push_stack_frame(&mut self, symbol: Symbol) {
         if self.stack_frames.len() > 100 {
             println!("{:?}", self.stack_frames);
             panic!("Stack overflow!")
         }
 
         self.stack_frames.push(StackFrame {
-            label,
+            symbol,
             variables: Vec::with_capacity(1),
         });
     }
@@ -284,10 +294,10 @@ impl Interpreter {
 
     fn in_stack_frame(
         &mut self,
-        label: String,
+        symbol: Symbol,
         callback: impl FnOnce(&mut Self) -> Result<ExprValue, WalkingError>,
     ) -> Result<ExprValue, WalkingError> {
-        self.push_stack_frame(label);
+        self.push_stack_frame(symbol);
         let res = callback(self);
         self.pop_stack_frame();
         res
@@ -310,44 +320,85 @@ impl Interpreter {
         self.in_scope(|this| this.interpret(stmts))
     }
 
-    pub fn lookup(&self, name: &str) -> Option<&ExprValue> {
+    pub fn lookup(&self, symbol: Symbol) -> Option<&ExprValue> {
         self.stack_frames.iter().rev().find_map(|frame| {
             frame
                 .variables
                 .iter()
                 .rev()
-                .find(|var| var.name == name)
+                .find(|var| var.symbol == symbol)
                 .map(|var| &var.value)
         })
     }
 
-    pub fn lookup_call(
+    pub fn lookup_label(&self, label: impl AsRef<str>) -> Result<&ExprValue, WalkingError> {
+        self.interner
+            .get(label.as_ref())
+            .and_then(|s| self.lookup(s))
+            .ok_or_else(|| WalkingError::MissingVariable(label.as_ref().to_string()))
+    }
+
+    pub fn lookup_call_label(
         &mut self,
-        name: &str,
+        label: impl AsRef<str>,
         args: Vec<ExprValue>,
     ) -> Result<ExprValue, WalkingError> {
-        let value = self
-            .lookup(name)
-            .ok_or_else(|| WalkingError::MissingVariable(name.to_string()))?;
+        let symbol = self
+            .interner
+            .get(label.as_ref())
+            .ok_or_else(|| WalkingError::MissingFunction(label.as_ref().to_string()))?;
+
+        self.lookup_call(symbol, args)
+    }
+
+    pub fn lookup_call(
+        &mut self,
+        symbol: Symbol,
+        args: Vec<ExprValue>,
+    ) -> Result<ExprValue, WalkingError> {
+        let value = self.lookup(symbol).ok_or_else(|| {
+            WalkingError::MissingSymbol(self.interner.resolve(symbol).map(|s| s.to_string()))
+        })?;
 
         let func = value.as_function()?.clone();
 
-        self.exec_func(name.to_string(), args, &func)
+        self.exec_func(symbol, args, &func)
     }
 
-    pub fn assign(&mut self, name: &str, value: ExprValue) -> Result<(), WalkingError> {
+    pub fn assign(&mut self, symbol: Symbol, value: ExprValue) -> Result<(), WalkingError> {
         let var = self
             .stack_frames
             .last_mut()
-            .and_then(|e| e.variables.iter_mut().rev().find(|var| var.name == name))
-            .ok_or_else(|| WalkingError::MissingVariable(name.to_owned()))?;
+            .and_then(|e| {
+                e.variables
+                    .iter_mut()
+                    .rev()
+                    .find(|var| var.symbol == symbol)
+            })
+            .ok_or_else(|| {
+                WalkingError::MissingSymbol(self.interner.resolve(symbol).map(|s| s.to_string()))
+            })?;
 
         var.value = value;
 
         Ok(())
     }
 
-    pub fn declare(&mut self, name: String, value: ExprValue) {
+    pub fn assign_label(
+        &mut self,
+        label: impl AsRef<str>,
+        value: ExprValue,
+    ) -> Result<(), WalkingError> {
+        let symbol = self.intern(label);
+        self.assign(symbol, value)
+    }
+
+    pub fn declare_label(&mut self, label: impl AsRef<str>, value: ExprValue) {
+        let symbol = self.intern(label);
+        self.declare(symbol, value)
+    }
+
+    pub fn declare(&mut self, symbol: Symbol, value: ExprValue) {
         let Some(frame) = self.stack_frames.last_mut() else {
             eprintln!("Warning missing stack frame, failed to declare");
             return;
@@ -355,15 +406,19 @@ impl Interpreter {
 
         frame.variables.push(StackVariable {
             value,
-            name,
+            symbol,
             scope_depth: self.scope_depth,
         });
+    }
+
+    fn intern(&mut self, s: impl AsRef<str>) -> Symbol {
+        self.interner.get_or_intern(s)
     }
 
     /// Assign to an LValue (place expression)
     pub fn assign_lvalue(&mut self, lvalue: &LValue, value: ExprValue) -> Result<(), WalkingError> {
         match lvalue {
-            LValue::Ident(name) => self.assign(name, value),
+            LValue::Ident(name) => self.assign_label(name, value),
             LValue::Field { receiver, field } => {
                 // Get the object, modify it, and put it back
                 let obj = self.eval(receiver)?;
@@ -377,7 +432,7 @@ impl Interpreter {
 
                 // Now we need to assign the new object back to wherever it came from
                 match receiver.as_ref() {
-                    Expr::Ident(name) => self.assign(name, new_obj),
+                    Expr::Ident(name) => self.assign_label(name, new_obj),
                     Expr::FieldAccess { reciever, accessor } => self.assign_lvalue(
                         &LValue::Field {
                             receiver: reciever.clone(),
@@ -396,6 +451,11 @@ impl Interpreter {
         }
     }
 
+    #[inline]
+    fn anonymous_symbol(&mut self) -> Symbol {
+        self.interner.get_or_intern_static("<anonymous>")
+    }
+
     /// Bind a pattern to a value, declaring new variables (used in let statements)
     pub fn bind_pattern(
         &mut self,
@@ -405,7 +465,7 @@ impl Interpreter {
         match pattern {
             Pattern::Wildcard => Ok(()), // Discard the value
             Pattern::Ident(name) => {
-                self.declare(name.clone(), value);
+                self.declare_label(name, value);
                 Ok(())
             }
             Pattern::LiteralInt(_) | Pattern::LiteralBool(_) => Err(WalkingError::InvalidDataType(
@@ -428,7 +488,7 @@ impl Interpreter {
     ) -> Result<(), WalkingError> {
         match pattern {
             Pattern::Wildcard => Ok(()), // Discard the value
-            Pattern::Ident(name) => self.assign(name, value),
+            Pattern::Ident(name) => self.assign_label(name, value),
             Pattern::LiteralInt(_) | Pattern::LiteralBool(_) => Err(WalkingError::InvalidDataType(
                 "Cannot assign to a literal pattern".to_string(),
             )),
@@ -447,10 +507,7 @@ impl Interpreter {
         use ExprValue as EV;
 
         match expr {
-            E::Ident(x) => self
-                .lookup(x)
-                .cloned()
-                .ok_or_else(|| WalkingError::MissingVariable(x.to_string())),
+            E::Ident(x) => self.lookup_label(x).cloned(),
             E::Integer(x) => Ok(EV::Integer(*x)),
             E::Float(x) => Ok(EV::Float(x.into_inner())),
             E::Bool(x) => Ok(EV::Bool(*x)),
@@ -462,13 +519,14 @@ impl Interpreter {
 
                 // If receiver is an identifier, use lookup_call for better stack traces
                 if let E::Ident(name) = reciever.as_ref() {
-                    return self.lookup_call(name, evaled_args);
+                    return self.lookup_call_label(name, evaled_args);
                 }
 
                 // Otherwise evaluate the receiver expression
                 let receiver_val = self.eval(reciever)?;
                 let func = receiver_val.as_function()?;
-                self.exec_func("<anonymous>".to_string(), evaled_args, func)
+                let symbol = self.anonymous_symbol();
+                self.exec_func(symbol, evaled_args, func)
             }
             E::Unary { a, operator } => {
                 let a = self.eval(a)?;
@@ -594,7 +652,8 @@ impl Interpreter {
 
                 let func = member.as_function()?;
 
-                self.exec_func(method.clone(), evaled_args, func)
+                let symbol = self.intern(method);
+                self.exec_func(symbol, evaled_args, func)
             }
         }
     }
@@ -652,11 +711,9 @@ impl Interpreter {
                     body,
                 } => {
                     // Extract just the argument names (ignore type annotations for now)
-                    let arg_names: Vec<String> = args.iter().map(|arg| arg.name.clone()).collect();
-                    self.declare(
-                        name.to_string(),
-                        ExprValue::function(arg_names, body.clone()),
-                    );
+                    let arg_symbols: Vec<Symbol> =
+                        args.iter().map(|arg| self.intern(&arg.name)).collect();
+                    self.declare_label(name, ExprValue::function(arg_symbols, body.clone()));
                 }
                 Stmt::Return(expr) => {
                     self.control_flow_flags |= ControlFlowFlags::Return;
