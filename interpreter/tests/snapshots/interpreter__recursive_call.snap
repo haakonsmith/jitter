@@ -1,0 +1,5 @@
+---
+source: interpreter/tests/interpreter.rs
+expression: res
+---
+Ok(Integer(26))

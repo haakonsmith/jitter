@@ -1,0 +1,10 @@
+---
+source: interpreter/tests/interpreter.rs
+expression: res
+---
+Ok(Object(ObjectData(
+  name: "MyStruct",
+  members: {
+    "x": Integer(1),
+  },
+)))
