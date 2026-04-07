@@ -273,20 +273,13 @@ impl Interpreter {
     }
 
     fn pop_scope(&mut self) {
-        let Some(frame) = self.stack_frames.last_mut() else {
-            return;
-        };
-
-        let index = frame.variables.iter().enumerate().find_map(|(i, v)| {
-            if v.scope_depth == self.scope_depth {
-                Some(i)
-            } else {
-                None
-            }
-        });
-
-        if let Some(index) = index {
-            frame.variables.drain(index..);
+        if let Some(frame) = self.stack_frames.last_mut() {
+            let keep = frame
+                .variables
+                .iter()
+                .rposition(|v| v.scope_depth != self.scope_depth)
+                .map_or(0, |i| i + 1);
+            frame.variables.truncate(keep);
         }
 
         self.scope_depth -= 1;
