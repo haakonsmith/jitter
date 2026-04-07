@@ -14,8 +14,7 @@ expression: "test_parse!(\"while x + 1 { y *= 2; }\")"
       body:
         - Assignment:
             target:
-              LValue:
-                Ident: y
+              Ident: y
             rhs:
               Binary:
                 a:

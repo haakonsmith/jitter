@@ -4,9 +4,7 @@ use std::{
     rc::Rc,
 };
 
-use ast::{
-    AssignmentTarget, BinaryOperator, Expr, LValue, MemberDefinition, Pattern, Stmt, UnaryOperator,
-};
+use ast::{BinaryOperator, Expr, MemberDefinition, Place, Stmt, UnaryOperator};
 use enumset::EnumSet;
 
 #[cfg(feature = "serde")]
@@ -477,10 +475,14 @@ impl Interpreter {
 
     pub fn lookup(&mut self, key: impl IntoSymbol) -> Result<&ExprValue, WalkingError> {
         let symbol = key.into_symbol(&mut self.interner);
-        self.lookup_symbol(symbol)
-            .ok_or_else(|| WalkingError::MissingVariable(
-                self.interner.resolve(symbol).unwrap_or("<unknown>").to_string(),
-            ))
+        self.lookup_symbol(symbol).ok_or_else(|| {
+            WalkingError::MissingVariable(
+                self.interner
+                    .resolve(symbol)
+                    .unwrap_or("<unknown>")
+                    .to_string(),
+            )
+        })
     }
 
     pub fn lookup_call(
@@ -492,9 +494,14 @@ impl Interpreter {
 
         let func = self
             .lookup_symbol(symbol)
-            .ok_or_else(|| WalkingError::MissingFunction(
-                self.interner.resolve(symbol).unwrap_or("<unknown>").to_string(),
-            ))?
+            .ok_or_else(|| {
+                WalkingError::MissingFunction(
+                    self.interner
+                        .resolve(symbol)
+                        .unwrap_or("<unknown>")
+                        .to_string(),
+                )
+            })?
             .as_function()?
             .clone();
 
@@ -505,9 +512,14 @@ impl Interpreter {
         let symbol = key.into_symbol(&mut self.interner);
         self.lookup_symbol_mut(symbol)
             .map(|v| *v = value)
-            .ok_or_else(|| WalkingError::MissingVariable(
-                self.interner.resolve(symbol).unwrap_or("<unknown>").to_string(),
-            ))
+            .ok_or_else(|| {
+                WalkingError::MissingVariable(
+                    self.interner
+                        .resolve(symbol)
+                        .unwrap_or("<unknown>")
+                        .to_string(),
+                )
+            })
     }
 
     pub fn declare(&mut self, key: impl IntoSymbol, value: ExprValue) {
@@ -533,12 +545,13 @@ impl Interpreter {
     fn assign_back(&mut self, receiver: &Expr, new_obj: ExprValue) -> Result<(), WalkingError> {
         match receiver {
             Expr::Ident(name) => self.assign(name, new_obj),
-            Expr::FieldAccess { reciever, accessor } => self.assign_lvalue(
-                &LValue::Field {
+            Expr::FieldAccess { reciever, accessor } => self.assign_place(
+                &Place::Field {
                     receiver: reciever.clone(),
                     field: accessor.clone(),
                 },
                 new_obj,
+                false,
             ),
             _ => Err(WalkingError::InvalidDataType(
                 "Cannot assign to this expression".to_string(),
@@ -546,11 +559,36 @@ impl Interpreter {
         }
     }
 
-    /// Assign to an LValue (place expression)
-    pub fn assign_lvalue(&mut self, lvalue: &LValue, value: ExprValue) -> Result<(), WalkingError> {
-        match lvalue {
-            LValue::Ident(name) => self.assign(name, value),
-            LValue::Field { receiver, field } => {
+    #[inline]
+    fn anonymous_symbol(&mut self) -> Symbol {
+        self.interner.get_or_intern_static("<anonymous>")
+    }
+
+    /// Write a value to a place.
+    /// If `declaring` is true, creates new bindings (like `let`).
+    /// If `declaring` is false, mutates existing locations.
+    pub fn assign_place(
+        &mut self,
+        place: &Place,
+        value: ExprValue,
+        declaring: bool,
+    ) -> Result<(), WalkingError> {
+        match place {
+            Place::Ident(name) => {
+                if declaring {
+                    self.declare(name, value);
+                    Ok(())
+                } else {
+                    self.assign(name, value)
+                }
+            }
+            Place::Wildcard => Ok(()),
+            Place::Field { receiver, field } => {
+                if declaring {
+                    return Err(WalkingError::InvalidDataType(
+                        "Cannot use 'let' with field assignment".to_string(),
+                    ));
+                }
                 let obj = self.eval(receiver)?;
                 let obj_data = obj.as_object()?;
 
@@ -560,7 +598,12 @@ impl Interpreter {
                 let new_obj = ExprValue::object(obj_data.name.clone(), new_members);
                 self.assign_back(receiver, new_obj)
             }
-            LValue::Index { receiver, index } => {
+            Place::Index { receiver, index } => {
+                if declaring {
+                    return Err(WalkingError::InvalidDataType(
+                        "Cannot use 'let' with index assignment".to_string(),
+                    ));
+                }
                 let obj = self.eval(receiver)?;
                 let obj_data = obj.as_object()?;
 
@@ -574,55 +617,11 @@ impl Interpreter {
                 let new_obj = ExprValue::object(obj_data.name.clone(), new_members);
                 self.assign_back(receiver, new_obj)
             }
-        }
-    }
-
-    #[inline]
-    fn anonymous_symbol(&mut self) -> Symbol {
-        self.interner.get_or_intern_static("<anonymous>")
-    }
-
-    /// Bind a pattern to a value, declaring new variables (used in let statements)
-    pub fn bind_pattern(
-        &mut self,
-        pattern: &Pattern,
-        value: ExprValue,
-    ) -> Result<(), WalkingError> {
-        match pattern {
-            Pattern::Wildcard => Ok(()), // Discard the value
-            Pattern::Ident(name) => {
-                self.declare(name, value);
-                Ok(())
-            }
-            Pattern::LiteralInt(_) | Pattern::LiteralBool(_) => Err(WalkingError::InvalidDataType(
-                "Cannot bind to a literal pattern".to_string(),
-            )),
-            Pattern::Tuple(_) => Err(WalkingError::InvalidDataType(
+            Place::Tuple(_) => Err(WalkingError::InvalidDataType(
                 "Tuple destructuring not yet supported".to_string(),
             )),
-            Pattern::Struct { .. } => Err(WalkingError::InvalidDataType(
+            Place::Struct { .. } => Err(WalkingError::InvalidDataType(
                 "Struct destructuring not yet supported".to_string(),
-            )),
-        }
-    }
-
-    /// Assign a pattern to a value, assigning to existing variables (used in assignments)
-    pub fn assign_pattern(
-        &mut self,
-        pattern: &Pattern,
-        value: ExprValue,
-    ) -> Result<(), WalkingError> {
-        match pattern {
-            Pattern::Wildcard => Ok(()), // Discard the value
-            Pattern::Ident(name) => self.assign(name, value),
-            Pattern::LiteralInt(_) | Pattern::LiteralBool(_) => Err(WalkingError::InvalidDataType(
-                "Cannot assign to a literal pattern".to_string(),
-            )),
-            Pattern::Tuple(_) => Err(WalkingError::InvalidDataType(
-                "Tuple destructuring in assignment not yet supported".to_string(),
-            )),
-            Pattern::Struct { .. } => Err(WalkingError::InvalidDataType(
-                "Struct destructuring in assignment not yet supported".to_string(),
             )),
         }
     }
@@ -816,25 +815,7 @@ impl Interpreter {
                     declaration,
                 } => {
                     let rhs = self.eval(rhs)?;
-
-                    match target {
-                        AssignmentTarget::LValue(lvalue) => {
-                            if *declaration {
-                                // `let obj.field = 5` doesn't make sense
-                                return Err(WalkingError::InvalidDataType(
-                                    "Cannot use 'let' with field/index assignment".to_string(),
-                                ));
-                            }
-                            self.assign_lvalue(lvalue, rhs)?;
-                        }
-                        AssignmentTarget::Pattern(pattern) => {
-                            if *declaration {
-                                self.bind_pattern(pattern, rhs)?;
-                            } else {
-                                self.assign_pattern(pattern, rhs)?;
-                            }
-                        }
-                    }
+                    self.assign_place(target, rhs, *declaration)?;
                 }
                 Stmt::FunctionDefinition {
                     name,

@@ -230,16 +230,16 @@ fn stmt_parser<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src> + 'tokens>(
     expr: impl TokenParser<'tokens, 'src, I, Expr> + 'tokens,
     stmt: impl TokenParser<'tokens, 'src, I, Stmt> + 'tokens,
 ) -> impl TokenParser<'tokens, 'src, I, Stmt> {
-    // Parse an LValue (place expression for assignment targets)
-    let lvalue = expr
+    // Parse a place expression for assignment targets
+    let place = expr
         .clone()
         .try_map(|e, span| match e {
-            Expr::Ident(name) => Ok(LValue::Ident(name)),
-            Expr::IndexAccess { reciever, expr } => Ok(LValue::Index {
+            Expr::Ident(name) => Ok(Place::Ident(name)),
+            Expr::IndexAccess { reciever, expr } => Ok(Place::Index {
                 receiver: reciever,
                 index: expr,
             }),
-            Expr::FieldAccess { reciever, accessor } => Ok(LValue::Field {
+            Expr::FieldAccess { reciever, accessor } => Ok(Place::Field {
                 receiver: reciever,
                 field: accessor,
             }),
@@ -251,7 +251,7 @@ fn stmt_parser<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src> + 'tokens>(
         .boxed();
 
     // Compound assignment: x += 1, obj.field *= 2, etc.
-    let compound_assignment = lvalue
+    let compound_assignment = place
         .clone()
         .then(choice((
             just(Token::DivideEquals).to(BinaryOperator::Divide),
@@ -260,31 +260,34 @@ fn stmt_parser<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src> + 'tokens>(
             just(Token::MinusEquals).to(BinaryOperator::Subtract),
         )))
         .then(expr.clone())
-        .map(|((lhs, op), rhs)| Stmt::Assignment {
-            target: AssignmentTarget::LValue(lhs.clone()),
-            rhs: Expr::binary(lhs.to_expr(), rhs, op),
-            declaration: false,
+        .try_map(|((lhs, op), rhs), span| {
+            Ok(Stmt::Assignment {
+                target: lhs.clone(),
+                rhs: Expr::binary(
+                    lhs.to_expr().ok_or_else(|| {
+                        Rich::custom(
+                            span,
+                            "expected assignable place (identifier or field access)",
+                        )
+                    })?,
+                    rhs,
+                    op,
+                ),
+                declaration: false,
+            })
         })
         .boxed();
 
-    // Assignment or let binding: [let] lvalue = expr;
-    // We parse lvalue and convert simple identifiers to Pattern if needed
+    // Assignment or let binding: [let] place = expr;
     let binding = just(Token::Let)
         .or_not()
-        .then(lvalue.clone())
+        .then(place.clone())
         .then_ignore(just(Token::Equals))
         .then(expr.clone())
-        .map(|((let_token, lval), rhs)| {
-            // Convert simple identifier LValues to Patterns for consistency
-            let target = match lval {
-                LValue::Ident(name) => AssignmentTarget::Pattern(Pattern::Ident(name)),
-                other => AssignmentTarget::LValue(other),
-            };
-            Stmt::Assignment {
-                target,
-                rhs,
-                declaration: let_token.is_some(),
-            }
+        .map(|((let_token, target), rhs)| Stmt::Assignment {
+            target,
+            rhs,
+            declaration: let_token.is_some(),
         })
         .boxed();
 

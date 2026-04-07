@@ -6,8 +6,7 @@ expression: "test_parse!(\"{ let x = 1; }\")"
     Block:
       - Assignment:
           target:
-            Pattern:
-              Ident: x
+            Ident: x
           rhs:
             Integer: 1
           declaration: true

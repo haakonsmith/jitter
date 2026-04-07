@@ -4,11 +4,10 @@ expression: "test_parse!(\"obj.field *= 2;\")"
 ---
 - Assignment:
     target:
-      LValue:
-        Field:
-          receiver:
-            Ident: obj
-          field: field
+      Field:
+        receiver:
+          Ident: obj
+        field: field
     rhs:
       Binary:
         a:

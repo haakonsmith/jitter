@@ -4,21 +4,18 @@ expression: "test_parse!(\"let x = {let x = 1; x+=1; x };\")"
 ---
 - Assignment:
     target:
-      Pattern:
-        Ident: x
+      Ident: x
     rhs:
       Block:
         - Assignment:
             target:
-              Pattern:
-                Ident: x
+              Ident: x
             rhs:
               Integer: 1
             declaration: true
         - Assignment:
             target:
-              LValue:
-                Ident: x
+              Ident: x
             rhs:
               Binary:
                 a:

@@ -4,8 +4,7 @@ expression: "test_parse!(\"let x = 1;\n        while x < 10 {\n            x += 
 ---
 - Assignment:
     target:
-      Pattern:
-        Ident: x
+      Ident: x
     rhs:
       Integer: 1
     declaration: true
@@ -21,8 +20,7 @@ expression: "test_parse!(\"let x = 1;\n        while x < 10 {\n            x += 
       body:
         - Assignment:
             target:
-              LValue:
-                Ident: x
+              Ident: x
             rhs:
               Binary:
                 a:

@@ -4,8 +4,7 @@ expression: "test_parse!(\"let y = 5;\n        fn f(y) { y }\n        f(y + 2)\"
 ---
 - Assignment:
     target:
-      Pattern:
-        Ident: y
+      Ident: y
     rhs:
       Integer: 5
     declaration: true

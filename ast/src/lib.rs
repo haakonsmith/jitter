@@ -24,38 +24,36 @@ pub enum UnaryOperator {
     Invert,
 }
 
-/// LValue - represents a place in memory that can be assigned to
+/// Place - a location where a value can be stored.
+///
+/// In declarations (`let`), creates new bindings.
+/// In assignments, navigates to existing locations.
+///
+/// Some variants are only valid in certain contexts:
+/// - `Field`, `Index` — only in assignments (not declarations)
+/// - `Wildcard` — only in declarations (discards the value)
+/// - `Tuple`, `Struct` — destructuring (valid in both)
+/// - `Ident` — valid in both
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-pub enum LValue {
-    /// Simple identifier: `x = 5`
+pub enum Place {
+    /// Bind or assign to identifier: `x`
     Ident(String),
-    /// Field access: `obj.x = 5`
+    /// Discard: `_`
+    Wildcard,
+    /// Field access: `obj.field`
     Field { receiver: Box<Expr>, field: String },
-    /// Index access: `arr[0] = 5` (for future array support)
+    /// Index access: `arr[i]`
     Index {
         receiver: Box<Expr>,
         index: Box<Expr>,
     },
-}
-
-/// Pattern - for pattern matching and destructuring
-#[derive(Debug, PartialEq, Eq, Clone, Hash)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-pub enum Pattern {
-    /// Wildcard pattern: `_`
-    Wildcard,
-    /// Bind to identifier: `x`
-    Ident(String),
-    /// Match a literal value: `1`, `true`
-    LiteralInt(isize),
-    LiteralBool(bool),
     /// Tuple destructuring: `(a, b, c)`
-    Tuple(Vec<Pattern>),
+    Tuple(Vec<Place>),
     /// Struct destructuring: `Point { x, y }`
     Struct {
         name: String,
-        fields: Vec<(String, Pattern)>,
+        fields: Vec<(String, Place)>,
     },
 }
 
@@ -165,64 +163,49 @@ pub enum Stmt {
         members: Vec<MemberDefinition>,
     },
     /// Assignment or let binding
-    /// - `let x = 5` → declaration: true, target: LValue::Ident
-    /// - `x = 5` → declaration: false, target: LValue::Ident
-    /// - `obj.field = 10` → declaration: false, target: LValue::Field
-    /// - `let (a, b) = pair` → declaration: true, target: Pattern::Tuple
-    /// - `(a, b) = pair` → declaration: false, target: Pattern::Tuple
+    /// - `let x = 5` → declaration: true
+    /// - `x = 5` → declaration: false
+    /// - `obj.field = 10` → declaration: false
+    /// - `let (a, b) = pair` → declaration: true
     Assignment {
-        target: AssignmentTarget,
+        target: Place,
         rhs: Expr,
         declaration: bool,
     },
 }
 
-/// AssignmentTarget - can be either a place expression or a pattern
-/// Following Rust 1.59+: assignments/let accept both `obj.field = 5` and `(x, y) = pair`
-#[derive(Debug, PartialEq, Eq, Clone, Hash)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-pub enum AssignmentTarget {
-    /// Place expression: `x`, `obj.field`, `arr[0]`
-    LValue(LValue),
-    /// Pattern for destructuring: `(a, b)`, `Point { x, y }`
-    Pattern(Pattern),
-}
-
-impl LValue {
+impl Place {
     pub fn ident(name: impl Into<String>) -> Self {
-        LValue::Ident(name.into())
+        Place::Ident(name.into())
     }
 
     pub fn field(receiver: Expr, field: impl Into<String>) -> Self {
-        LValue::Field {
+        Place::Field {
             receiver: Box::new(receiver),
             field: field.into(),
         }
     }
 
     pub fn index(receiver: Expr, index: Expr) -> Self {
-        LValue::Index {
+        Place::Index {
             receiver: Box::new(receiver),
             index: Box::new(index),
         }
     }
 
-    /// Convert LValue to Expr (useful for compound assignments like `x += 1`)
-    pub fn to_expr(&self) -> Expr {
+    /// Convert Place to Expr (useful for compound assignments like `x += 1`)
+    pub fn to_expr(&self) -> Option<Expr> {
         match self {
-            LValue::Ident(name) => Expr::Ident(name.clone()),
-            LValue::Field { receiver, field } => Expr::FieldAccess {
+            Place::Ident(name) => Some(Expr::Ident(name.clone())),
+            Place::Field { receiver, field } => Some(Expr::FieldAccess {
                 reciever: receiver.clone(),
                 accessor: field.clone(),
-            },
-            LValue::Index { receiver, index } => {
-                // Future: when Index expressions are supported
-                unimplemented!(
-                    "Index expressions not yet supported {:?}, {:?}",
-                    receiver,
-                    index
-                )
-            }
+            }),
+            Place::Index { receiver, index } => Some(Expr::IndexAccess {
+                reciever: receiver.clone(),
+                expr: index.clone(),
+            }),
+            Place::Wildcard | Place::Tuple(_) | Place::Struct { .. } => None,
         }
     }
 }

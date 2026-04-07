@@ -4,8 +4,7 @@ expression: "test_parse!(\"let y = 5;\n            fn f(y) {\n                {\
 ---
 - Assignment:
     target:
-      Pattern:
-        Ident: y
+      Ident: y
     rhs:
       Integer: 5
     declaration: true
@@ -35,8 +34,7 @@ expression: "test_parse!(\"let y = 5;\n            fn f(y) {\n                {\
                           then_branch:
                             - Assignment:
                                 target:
-                                  LValue:
-                                    Ident: y
+                                  Ident: y
                                 rhs:
                                   Binary:
                                     a:
@@ -51,8 +49,7 @@ expression: "test_parse!(\"let y = 5;\n            fn f(y) {\n                {\
                   else_branch: ~
       - Assignment:
           target:
-            LValue:
-              Ident: y
+            Ident: y
           rhs:
             Binary:
               a:

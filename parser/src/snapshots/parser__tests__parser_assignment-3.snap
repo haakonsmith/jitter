@@ -4,15 +4,13 @@ expression: "test_parse!(\"let x = 1;let y = 2;\")"
 ---
 - Assignment:
     target:
-      Pattern:
-        Ident: x
+      Ident: x
     rhs:
       Integer: 1
     declaration: true
 - Assignment:
     target:
-      Pattern:
-        Ident: y
+      Ident: y
     rhs:
       Integer: 2
     declaration: true

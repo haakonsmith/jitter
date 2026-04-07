@@ -4,8 +4,7 @@ expression: "test_parse!(\"x += 1; y -= 2; z *= 3; w /= 4;\")"
 ---
 - Assignment:
     target:
-      LValue:
-        Ident: x
+      Ident: x
     rhs:
       Binary:
         a:
@@ -16,8 +15,7 @@ expression: "test_parse!(\"x += 1; y -= 2; z *= 3; w /= 4;\")"
     declaration: false
 - Assignment:
     target:
-      LValue:
-        Ident: y
+      Ident: y
     rhs:
       Binary:
         a:
@@ -28,8 +26,7 @@ expression: "test_parse!(\"x += 1; y -= 2; z *= 3; w /= 4;\")"
     declaration: false
 - Assignment:
     target:
-      LValue:
-        Ident: z
+      Ident: z
     rhs:
       Binary:
         a:
@@ -40,8 +37,7 @@ expression: "test_parse!(\"x += 1; y -= 2; z *= 3; w /= 4;\")"
     declaration: false
 - Assignment:
     target:
-      LValue:
-        Ident: w
+      Ident: w
     rhs:
       Binary:
         a:

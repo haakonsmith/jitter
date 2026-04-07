@@ -4,22 +4,19 @@ expression: "test_parse!(\"let x = 1;\n            let y = 1;\n            let y
 ---
 - Assignment:
     target:
-      Pattern:
-        Ident: x
+      Ident: x
     rhs:
       Integer: 1
     declaration: true
 - Assignment:
     target:
-      Pattern:
-        Ident: y
+      Ident: y
     rhs:
       Integer: 1
     declaration: true
 - Assignment:
     target:
-      Pattern:
-        Ident: y
+      Ident: y
     rhs:
       Integer: 1
     declaration: true
@@ -32,8 +29,7 @@ expression: "test_parse!(\"let x = 1;\n            let y = 1;\n            let y
       operator: Add
 - Assignment:
     target:
-      LValue:
-        Ident: x
+      Ident: x
     rhs:
       Binary:
         a:
@@ -44,8 +40,7 @@ expression: "test_parse!(\"let x = 1;\n            let y = 1;\n            let y
     declaration: false
 - Assignment:
     target:
-      LValue:
-        Ident: x
+      Ident: x
     rhs:
       Binary:
         a:

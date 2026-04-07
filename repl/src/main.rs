@@ -12,28 +12,26 @@ use rustyline::error::ReadlineError;
 #[command(version, about, long_about = None)]
 struct Args {
     #[clap(default_value = "-")]
-    input: FileOrStdin,
-    #[clap(long, short)]
-    wait: bool,
+    input: Vec<FileOrStdin>,
 }
 
 fn main() -> color_eyre::Result<()> {
     let args = Args::parse();
 
     let mut interpreter = create_interpreter();
-    if args.input.is_stdin() {
-        run_interactive(&mut interpreter)
-    } else {
-        let name = args.input.filename().to_string();
-        run_file(&mut interpreter, args.input.into_reader()?)?;
 
-        if args.wait {
-            println!("Loaded {name}");
+    for input in args.input {
+        if input.is_stdin() {
             run_interactive(&mut interpreter)?;
-        }
+        } else {
+            let name = input.filename().to_string();
+            run_file(&mut interpreter, input.into_reader()?)?;
 
-        Ok(())
+            eprintln!("Loaded {name}");
+        }
     }
+
+    Ok(())
 }
 
 fn run_file(interpreter: &mut Interpreter, mut input: impl Read) -> color_eyre::Result<()> {

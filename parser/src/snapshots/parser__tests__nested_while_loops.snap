@@ -14,8 +14,7 @@ expression: "test_parse!(\"while 1 { while 2 { let x = 3; } }\")"
               body:
                 - Assignment:
                     target:
-                      Pattern:
-                        Ident: x
+                      Ident: x
                     rhs:
                       Integer: 3
                     declaration: true

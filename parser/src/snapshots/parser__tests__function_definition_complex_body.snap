@@ -11,8 +11,7 @@ expression: "test_parse!(\"fn factorial(n) { let result = 1; while n > 0 { resul
     body:
       - Assignment:
           target:
-            Pattern:
-              Ident: result
+            Ident: result
           rhs:
             Integer: 1
           declaration: true
@@ -28,8 +27,7 @@ expression: "test_parse!(\"fn factorial(n) { let result = 1; while n > 0 { resul
             body:
               - Assignment:
                   target:
-                    LValue:
-                      Ident: result
+                    Ident: result
                   rhs:
                     Binary:
                       a:
@@ -40,8 +38,7 @@ expression: "test_parse!(\"fn factorial(n) { let result = 1; while n > 0 { resul
                   declaration: false
               - Assignment:
                   target:
-                    LValue:
-                      Ident: n
+                    Ident: n
                   rhs:
                     Binary:
                       a:

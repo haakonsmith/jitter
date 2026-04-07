@@ -4,14 +4,13 @@ expression: "test_parse!(\"obj.inner.field = 10;\")"
 ---
 - Assignment:
     target:
-      LValue:
-        Field:
-          receiver:
-            FieldAccess:
-              reciever:
-                Ident: obj
-              accessor: inner
-          field: field
+      Field:
+        receiver:
+          FieldAccess:
+            reciever:
+              Ident: obj
+            accessor: inner
+        field: field
     rhs:
       Integer: 10
     declaration: false

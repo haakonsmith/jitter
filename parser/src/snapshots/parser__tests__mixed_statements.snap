@@ -4,8 +4,7 @@ expression: "test_parse!(\"let a = 5; a; a += 10; while a { a -= 1; }\")"
 ---
 - Assignment:
     target:
-      Pattern:
-        Ident: a
+      Ident: a
     rhs:
       Integer: 5
     declaration: true
@@ -13,8 +12,7 @@ expression: "test_parse!(\"let a = 5; a; a += 10; while a { a -= 1; }\")"
     Ident: a
 - Assignment:
     target:
-      LValue:
-        Ident: a
+      Ident: a
     rhs:
       Binary:
         a:
@@ -30,8 +28,7 @@ expression: "test_parse!(\"let a = 5; a; a += 10; while a { a -= 1; }\")"
       body:
         - Assignment:
             target:
-              LValue:
-                Ident: a
+              Ident: a
             rhs:
               Binary:
                 a:

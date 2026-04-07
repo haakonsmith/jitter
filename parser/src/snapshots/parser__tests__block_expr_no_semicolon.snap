@@ -4,8 +4,7 @@ expression: "test_parse!(\"let x = { 1 + 2 };\")"
 ---
 - Assignment:
     target:
-      Pattern:
-        Ident: x
+      Ident: x
     rhs:
       Block:
         - Expr:

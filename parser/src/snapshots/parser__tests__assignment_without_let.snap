@@ -4,8 +4,7 @@ expression: "test_parse!(\"x = 10;\")"
 ---
 - Assignment:
     target:
-      Pattern:
-        Ident: x
+      Ident: x
     rhs:
       Integer: 10
     declaration: false

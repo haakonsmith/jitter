@@ -4,12 +4,11 @@ expression: "test_parse!(\"arr[0] = 1;\")"
 ---
 - Assignment:
     target:
-      LValue:
-        Index:
-          receiver:
-            Ident: arr
-          index:
-            Integer: 0
+      Index:
+        receiver:
+          Ident: arr
+        index:
+          Integer: 0
     rhs:
       Integer: 1
     declaration: false
