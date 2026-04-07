@@ -1,0 +1,17 @@
+# yaml-language-server: $schema=https://taskfile.dev/schema.json
+
+version: "3"
+
+vars:
+  GREETING: Hello, world!
+
+tasks:
+  repl:
+    desc: Start a REPL session
+    cmds:
+      - cargo run -p repl -q -- -
+
+  ra-bench:
+    desc: Measure rust-analyzer analysis performance
+    cmds:
+      - rust-analyzer analysis-stats -q --run-all-ide-things .

@@ -4,11 +4,11 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-chumsky = "0.11.2"
+chumsky = "0.12.0"
 itertools = "0.14.0"
 lexer = { path = "../lexer" }
 ast = { path = "../ast" }
-thiserror = "2.0.11"
+thiserror = "2.0.18"
 
 ariadne = { workspace = true, optional = true }
 
@@ -19,4 +19,4 @@ default = ["rich-errors"]
 rich-errors = ["dep:ariadne"]
 
 [dev-dependencies]
-insta = { version = "1.43.2", features = ["yaml"] }
+insta = { version = "1.47.2", features = ["yaml"] }

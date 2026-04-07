@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-pest = "2.8.3"
-pest_derive = "2.8.3"
+pest = "2.8.6"
+pest_derive = "2.8.6"
 pest_typed = "0.20.11"
 pest_typed_derive = "0.20.11"

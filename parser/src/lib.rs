@@ -185,7 +185,8 @@ where
                 condition: Box::new(condition),
                 then_branch,
                 else_branch,
-            });
+            })
+            .boxed();
 
         choice((
             if_expr,
@@ -194,6 +195,7 @@ where
             block.map(Expr::Block),
             comparision,
         ))
+        .boxed()
     })
 }
 
@@ -347,6 +349,7 @@ where
         compound_assignment,
         expr_stmt,
     ))
+    .boxed()
 }
 
 /// Parses a block of semicolon-separated statements

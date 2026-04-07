@@ -5,6 +5,6 @@ edition = "2024"
 
 [dependencies]
 itertools = "0.14.0"
-logos = "0.15.1"
-thiserror = "2.0.11"
-utf8-chars = "3.0.5"
+logos = "0.16.1"
+thiserror = "2.0.18"
+utf8-chars = "3.0.6"

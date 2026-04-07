@@ -9,7 +9,7 @@ enumset = { version = "1.1.10", features = ["serde"] }
 parser = { path = "../parser" }
 ast = { path = "../ast" }
 serde = { version = "1.0.228", optional = true , features = ["derive", "rc"] }
-thiserror = "2.0.12"
+thiserror = "2.0.18"
 
 [features]
 default = ["serde"]
@@ -17,4 +17,4 @@ serde = ["dep:serde"]
 
 
 [dev-dependencies]
-insta = { version = "1.43.2", features = ["ron"] }
+insta = { version = "1.47.2", features = ["ron"] }
