@@ -38,7 +38,8 @@ fn expr_parser<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src> + 'tokens>(
                     .then_ignore(just(Token::Colon))
                     .then(expr.clone())
                     .map(|(name, expr)| MemberInit { name, expr })
-                    .repeated()
+                    .separated_by(just(Token::Comma))
+                    .allow_trailing()
                     .collect::<Vec<MemberInit>>()
                     .delimited_by(just(Token::LCurly), just(Token::RCurly)),
             )
@@ -704,6 +705,7 @@ mod tests {
     fn test_struct_statement() {
         // Function containing if statement
         insta::assert_yaml_snapshot!(test_parse!("MyStruct { x: 1 }"));
+        insta::assert_yaml_snapshot!(test_parse!("MyStruct { x: 1, y: 2 }"));
     }
 
     #[test]

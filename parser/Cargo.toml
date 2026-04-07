@@ -19,4 +19,9 @@ default = ["rich-errors"]
 rich-errors = ["dep:ariadne"]
 
 [dev-dependencies]
+criterion = { version = "0.8.2", features = ["html_reports"] }
 insta = { version = "1.47.2", features = ["yaml"] }
+
+[[bench]]
+name = "parse"
+harness = false
