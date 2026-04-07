@@ -14,14 +14,16 @@ expression: "test_parse!(\"fn process(x, y: i32, z) { x + y + z }\")"
     return_type: ~
     body:
       - Expr:
-          Binary:
-            a:
-              Binary:
-                a:
-                  Ident: x
-                b:
-                  Ident: y
-                operator: Add
-            b:
-              Ident: z
-            operator: Add
+          Block:
+            - Expr:
+                Binary:
+                  a:
+                    Binary:
+                      a:
+                        Ident: x
+                      b:
+                        Ident: y
+                      operator: Add
+                  b:
+                    Ident: z
+                  operator: Add

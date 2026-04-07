@@ -1,0 +1,11 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"let x = 1;\")"
+---
+- Assignment:
+    target:
+      Pattern:
+        Ident: x
+    rhs:
+      Integer: 1
+    declaration: true

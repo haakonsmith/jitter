@@ -1,6 +1,5 @@
 ---
 source: parser/src/lib.rs
-assertion_line: 486
 expression: "test_parse!(\"{ 1 + 2 }\")"
 ---
 - Expr:

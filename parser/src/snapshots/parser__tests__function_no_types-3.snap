@@ -1,0 +1,81 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"let y = 5;\n            fn f(y) {\n                {\n                    if true {\n\n                        if y > 20 {\n                        y += 4;\n                            return y;\n                        }\n                }\n                }\n                y += 4;\n                f(y + 1)\n            }\n            f(y + 2)\")"
+---
+- Assignment:
+    target:
+      Pattern:
+        Ident: y
+    rhs:
+      Integer: 5
+    declaration: true
+- FunctionDefinition:
+    name: f
+    args:
+      - name: y
+        type_annotation: ~
+    return_type: ~
+    body:
+      - Expr:
+          Block:
+            - Expr:
+                If:
+                  condition:
+                    Bool: true
+                  then_branch:
+                    - Expr:
+                        If:
+                          condition:
+                            Binary:
+                              a:
+                                Ident: y
+                              b:
+                                Integer: 20
+                              operator: GreaterThan
+                          then_branch:
+                            - Assignment:
+                                target:
+                                  LValue:
+                                    Ident: y
+                                rhs:
+                                  Binary:
+                                    a:
+                                      Ident: y
+                                    b:
+                                      Integer: 4
+                                    operator: Add
+                                declaration: false
+                            - Return:
+                                Ident: y
+                          else_branch: ~
+                  else_branch: ~
+      - Assignment:
+          target:
+            LValue:
+              Ident: y
+          rhs:
+            Binary:
+              a:
+                Ident: y
+              b:
+                Integer: 4
+              operator: Add
+          declaration: false
+      - Expr:
+          Call:
+            - Ident: f
+            - - Binary:
+                  a:
+                    Ident: y
+                  b:
+                    Integer: 1
+                  operator: Add
+- Expr:
+    Call:
+      - Ident: f
+      - - Binary:
+            a:
+              Ident: y
+            b:
+              Integer: 2
+            operator: Add

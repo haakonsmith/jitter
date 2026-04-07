@@ -9,22 +9,24 @@ expression: "test_parse!(\"fn compute(x) { let y = x + 1; y * 2 }\")"
         type_annotation: ~
     return_type: ~
     body:
-      - Assignment:
-          target:
-            Pattern:
-              Ident: y
-          rhs:
-            Binary:
-              a:
-                Ident: x
-              b:
-                Integer: 1
-              operator: Add
-          declaration: true
       - Expr:
-          Binary:
-            a:
-              Ident: y
-            b:
-              Integer: 2
-            operator: Multiply
+          Block:
+            - Assignment:
+                target:
+                  Pattern:
+                    Ident: y
+                rhs:
+                  Binary:
+                    a:
+                      Ident: x
+                    b:
+                      Integer: 1
+                    operator: Add
+                declaration: true
+            - Expr:
+                Binary:
+                  a:
+                    Ident: y
+                  b:
+                    Integer: 2
+                  operator: Multiply

@@ -8,4 +8,6 @@ expression: "test_parse!(\"fn foo() { 1 }\")"
     return_type: ~
     body:
       - Expr:
-          Integer: 1
+          Block:
+            - Expr:
+                Integer: 1

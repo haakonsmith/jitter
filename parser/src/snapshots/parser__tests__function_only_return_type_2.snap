@@ -1,6 +1,6 @@
 ---
 source: parser/src/lib.rs
-expression: "test_parse!(\"fn get_number() -> i32 {\n            42\n            42\n        }\")"
+expression: "test_parse!(\"fn get_number() -> i32 {\n            42;\n            42\n        }\")"
 ---
 - FunctionDefinition:
     name: get_number
@@ -8,6 +8,8 @@ expression: "test_parse!(\"fn get_number() -> i32 {\n            42\n           
     return_type: i32
     body:
       - Expr:
-          Integer: 42
-      - Expr:
-          Integer: 42
+          Block:
+            - Expr:
+                Integer: 42
+            - Expr:
+                Integer: 42

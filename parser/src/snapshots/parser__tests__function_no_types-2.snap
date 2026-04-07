@@ -1,0 +1,29 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"let y = 5;\n        fn f(y) { y }\n        f(y + 2)\")"
+---
+- Assignment:
+    target:
+      Pattern:
+        Ident: y
+    rhs:
+      Integer: 5
+    declaration: true
+- FunctionDefinition:
+    name: f
+    args:
+      - name: y
+        type_annotation: ~
+    return_type: ~
+    body:
+      - Expr:
+          Ident: y
+- Expr:
+    Call:
+      - Ident: f
+      - - Binary:
+            a:
+              Ident: y
+            b:
+              Integer: 2
+            operator: Add

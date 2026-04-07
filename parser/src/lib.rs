@@ -2,7 +2,7 @@ use std::vec::IntoIter;
 
 pub use chumsky::error::*;
 use chumsky::{
-    input::{MappedInput, Stream, ValueInput},
+    input::{Input, MappedInput, Stream, ValueInput},
     prelude::*,
 };
 pub use lexer;
@@ -10,6 +10,37 @@ pub use lexer;
 use lexer::{Token, TokenisationError};
 
 use ast::*;
+
+// pub trait Input<'out, 'src>: ValueInput<'out, Token = Token<'src>, Span = SimpleSpan> {}
+
+// /// Blanket implementation of [`input`] for all types satisfying its bounds.
+// impl<'out, 'src, T> Input<'out, 'src> for T where
+//     T: ValueInput<'out, Token = Token<'src>, Span = SimpleSpan>
+// {
+// }
+
+/// Builds a `stmt* expr?` block combinator from the given stmt and expr parsers
+fn block_body<'tokens, 'src: 'tokens, I, S, E>(
+    stmt: S,
+    expr: E,
+) -> impl Parser<'tokens, I, Vec<Stmt>, extra::Err<Rich<'tokens, Token<'src>>>> + Clone
+where
+    I: ValueInput<'tokens, Token = Token<'src>, Span = SimpleSpan> + 'tokens,
+    S: Parser<'tokens, I, Stmt, extra::Err<Rich<'tokens, Token<'src>>>> + Clone + 'tokens,
+    E: Parser<'tokens, I, Expr, extra::Err<Rich<'tokens, Token<'src>>>> + Clone + 'tokens,
+{
+    stmt.then_ignore(just(Token::Semicolon).or_not())
+        .repeated()
+        .collect::<Vec<Stmt>>()
+        .then(expr.or_not())
+        .map(|(mut stmts, return_expr)| {
+            if let Some(return_expr) = return_expr {
+                stmts.push(Stmt::Expr(return_expr));
+            }
+            stmts
+        })
+        .boxed()
+}
 
 /// Builds an expression parser that can reference a statement parser for while loop bodies
 fn expr_parser<'tokens, 'src: 'tokens, I, S>(
@@ -153,12 +184,8 @@ where
             )
             .boxed();
 
-        let block = stmt
-            .clone()
-            .repeated()
-            .collect::<Vec<Stmt>>()
-            .delimited_by(just(Token::LCurly), just(Token::RCurly))
-            .boxed();
+        let block = block_body(stmt.clone(), expr.clone())
+            .delimited_by(just(Token::LCurly), just(Token::RCurly));
 
         // While loops
         let while_loop = select! { Token::While }
@@ -295,9 +322,7 @@ where
                 .or_not(),
         )
         .then(
-            stmt.clone()
-                .repeated()
-                .collect::<Vec<Stmt>>()
+            block_body(stmt.clone(), expr.clone())
                 .delimited_by(just(Token::LCurly), just(Token::RCurly)),
         )
         .map(
@@ -349,6 +374,7 @@ where
         compound_assignment,
         expr_stmt,
     ))
+    // .then_ignore(just(Token::Semicolon))
     .boxed()
 }
 
@@ -363,15 +389,9 @@ where
         stmt_parser(expr, stmt.clone())
     });
 
-    // stmt.clone().repeated().collect::<Vec<Stmt>>().boxed()
-    stmt.clone().repeated().collect::<Vec<Stmt>>().boxed()
-    // .then(stmt.then_ignore(just(Token::Semicolon)).or_not())
-    // .map(|(mut stmts, final_stmt)| {
-    //     if let Some(final_stmt) = final_stmt {
-    //         stmts.push(final_stmt);
-    //     }
-    //     stmts
-    // })
+    let expr = expr_parser(stmt.clone());
+
+    block_body(stmt, expr)
 }
 
 pub fn parse<'src>(
@@ -407,7 +427,7 @@ pub fn parse_rich<'src>(
                             .with_message(format!("while parsing this {label}"))
                             .with_color(Color::Yellow)
                     }))
-                    .with_message(format!("Failed to parse"))
+                    .with_message("Failed to parse".to_string())
                     .finish();
 
                 reports.push(report);
@@ -498,12 +518,21 @@ mod tests {
 
     #[test]
     fn test_parser_assignment() {
+        insta::assert_yaml_snapshot!(test_parse!("let x = 1"));
         insta::assert_yaml_snapshot!(test_parse!("let x = 1;"));
+        insta::assert_yaml_snapshot!(test_parse!("let x = 1;let y = 2;"));
     }
 
     #[test]
     fn test_parser_dangling_else() {
         insta::assert_yaml_snapshot!(test_parse!("if 1 { 1 } if 2 { 2 } else { 3 }"));
+    }
+
+    #[test]
+    fn test_block_parse() {
+        insta::assert_yaml_snapshot!(test_parse!("{}"));
+        insta::assert_yaml_snapshot!(test_parse!("{ 1 }"));
+        insta::assert_yaml_snapshot!(test_parse!("{ let x = 1; }"));
     }
 
     #[test]
@@ -847,6 +876,28 @@ mod tests {
     fn test_function_no_types() {
         // Function with no type annotations (dynamic)
         insta::assert_yaml_snapshot!(test_parse!("fn add(x, y) { x + y }"));
+        insta::assert_yaml_snapshot!(test_parse!(
+            "let y = 5;
+        fn f(y) { y }
+        f(y + 2)"
+        ));
+        insta::assert_yaml_snapshot!(test_parse!(
+            "let y = 5;
+            fn f(y) {
+                {
+                    if true {
+
+                        if y > 20 {
+                        y += 4;
+                            return y;
+                        }
+                }
+                }
+                y += 4;
+                f(y + 1)
+            }
+            f(y + 2)"
+        ));
     }
 
     #[test]

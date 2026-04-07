@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(task ra-bench:*)",
+      "Bash(cargo check:*)"
+    ]
+  }
+}

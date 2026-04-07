@@ -1,0 +1,6 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"{}\")"
+---
+- Expr:
+    Block: []

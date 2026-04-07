@@ -570,7 +570,7 @@ impl Interpreter {
 
                 obj_data
                     .members
-                    .get(&*accessor)
+                    .get(accessor)
                     .cloned()
                     .ok_or_else(|| WalkingError::MissingField(accessor.clone()))
             }
@@ -823,16 +823,15 @@ mod tests {
             "
             let y = 5;
             fn f(y) {
-            {
+                {
+                    if true {
 
-            if true {
-
-                if y > 20 {
-                y += 4;
-                    return y;
+                        if y > 20 {
+                        y += 4;
+                            return y;
+                        }
                 }
-            }
-            }
+                }
                 y += 4;
                 f(y + 1)
             }
@@ -947,7 +946,7 @@ mod tests {
 
                 let res = interpreter.interpret(&stmts);
 
-                assert_eq!(res, Ok(ExprValue::Integer(1)));
+                assert_eq!(res, Ok(ExprValue::Unit));
 
                 let res = interpreter.lookup_call("main", vec![]);
                 println!("{interpreter:#?}");
@@ -955,6 +954,6 @@ mod tests {
                 (interpreter, res)
             }
         };
-        assert_eq!(res, Ok(ExprValue::Unit));
+        assert_eq!(res, Ok(ExprValue::Integer(1)));
     }
 }

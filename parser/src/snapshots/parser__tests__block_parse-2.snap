@@ -1,0 +1,8 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"{ 1 }\")"
+---
+- Expr:
+    Block:
+      - Expr:
+          Integer: 1
