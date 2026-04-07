@@ -1,34 +1,19 @@
-use std::vec::IntoIter;
-
 pub use chumsky::error::*;
-use chumsky::{
-    input::{Input, MappedInput, Stream, ValueInput},
-    prelude::*,
-};
+use chumsky::{input::Stream, prelude::*};
 pub use lexer;
 
 use lexer::{Token, TokenisationError};
 
 use ast::*;
 
-// pub trait Input<'out, 'src>: ValueInput<'out, Token = Token<'src>, Span = SimpleSpan> {}
-
-// /// Blanket implementation of [`input`] for all types satisfying its bounds.
-// impl<'out, 'src, T> Input<'out, 'src> for T where
-//     T: ValueInput<'out, Token = Token<'src>, Span = SimpleSpan>
-// {
-// }
+mod alias;
+use alias::*;
 
 /// Builds a `stmt* expr?` block combinator from the given stmt and expr parsers
-fn block_body<'tokens, 'src: 'tokens, I, S, E>(
-    stmt: S,
-    expr: E,
-) -> impl Parser<'tokens, I, Vec<Stmt>, extra::Err<Rich<'tokens, Token<'src>>>> + Clone
-where
-    I: ValueInput<'tokens, Token = Token<'src>, Span = SimpleSpan> + 'tokens,
-    S: Parser<'tokens, I, Stmt, extra::Err<Rich<'tokens, Token<'src>>>> + Clone + 'tokens,
-    E: Parser<'tokens, I, Expr, extra::Err<Rich<'tokens, Token<'src>>>> + Clone + 'tokens,
-{
+fn block_body<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src>>(
+    stmt: impl TokenParser<'tokens, 'src, I, Stmt> + 'tokens,
+    expr: impl TokenParser<'tokens, 'src, I, Expr> + 'tokens,
+) -> impl TokenParser<'tokens, 'src, I, Vec<Stmt>> {
     stmt.then_ignore(just(Token::Semicolon).or_not())
         .repeated()
         .collect::<Vec<Stmt>>()
@@ -43,13 +28,9 @@ where
 }
 
 /// Builds an expression parser that can reference a statement parser for while loop bodies
-fn expr_parser<'tokens, 'src: 'tokens, I, S>(
-    stmt: S,
-) -> impl Parser<'tokens, I, Expr, extra::Err<Rich<'tokens, Token<'src>>>> + Clone
-where
-    I: ValueInput<'tokens, Token = Token<'src>, Span = SimpleSpan> + 'tokens,
-    S: Parser<'tokens, I, Stmt, extra::Err<Rich<'tokens, Token<'src>>>> + Clone + 'tokens,
-{
+fn expr_parser<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src> + 'tokens>(
+    stmt: impl TokenParser<'tokens, 'src, I, Stmt> + 'tokens,
+) -> impl TokenParser<'tokens, 'src, I, Expr> {
     recursive(|expr| {
         let struct_init = select! { Token::Ident(name) => name.to_owned() }
             .then(
@@ -188,7 +169,7 @@ where
             .delimited_by(just(Token::LCurly), just(Token::RCurly));
 
         // While loops
-        let while_loop = select! { Token::While }
+        let while_loop = just(Token::While)
             .ignore_then(comparision.clone())
             .then(block.clone())
             .map(|(condition, body)| Expr::While {
@@ -198,13 +179,13 @@ where
             .boxed();
 
         // loops
-        let loop_expr = select! { Token::Loop }
+        let loop_expr = just(Token::Loop)
             .ignore_then(block.clone())
             .map(Expr::Loop)
             .boxed();
 
         // loops
-        let if_expr = select! { Token::If }
+        let if_expr = just(Token::If)
             .ignore_then(comparision.clone())
             .then(block.clone())
             .then(just(Token::Else).ignore_then(block.clone()).or_not())
@@ -227,15 +208,10 @@ where
 }
 
 /// Builds a statement parser from an expression parser
-fn stmt_parser<'tokens, 'src: 'tokens, I, E, S>(
-    expr: E,
-    stmt: S,
-) -> impl Parser<'tokens, I, Stmt, extra::Err<Rich<'tokens, Token<'src>>>> + Clone
-where
-    I: ValueInput<'tokens, Token = Token<'src>, Span = SimpleSpan> + 'tokens,
-    E: Parser<'tokens, I, Expr, extra::Err<Rich<'tokens, Token<'src>>>> + Clone + 'tokens,
-    S: Parser<'tokens, I, Stmt, extra::Err<Rich<'tokens, Token<'src>>>> + Clone + 'tokens,
-{
+fn stmt_parser<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src> + 'tokens>(
+    expr: impl TokenParser<'tokens, 'src, I, Expr> + 'tokens,
+    stmt: impl TokenParser<'tokens, 'src, I, Stmt> + 'tokens,
+) -> impl TokenParser<'tokens, 'src, I, Stmt> {
     // Parse an LValue (place expression for assignment targets)
     let lvalue = expr
         .clone()
@@ -379,11 +355,8 @@ where
 }
 
 /// Parses a block of semicolon-separated statements
-fn block_parser<'tokens, 'src: 'tokens, I>()
--> impl Parser<'tokens, I, Vec<Stmt>, extra::Err<Rich<'tokens, Token<'src>>>> + Clone
-where
-    I: ValueInput<'tokens, Token = Token<'src>, Span = SimpleSpan>,
-{
+fn block_parser<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src>>()
+-> impl TokenParser<'tokens, 'src, I, Vec<Stmt>> {
     let stmt = recursive(|stmt| {
         let expr = expr_parser(stmt.clone());
         stmt_parser(expr, stmt.clone())
@@ -395,7 +368,7 @@ where
 }
 
 pub fn parse<'src>(
-    input: impl ValueInput<'src, Token = Token<'src>, Span = SimpleSpan>,
+    input: impl TokenInput<'src, 'src>,
 ) -> ParseResult<Vec<Stmt>, Rich<'src, Token<'src>>> {
     let parser = block_parser();
 
@@ -403,10 +376,13 @@ pub fn parse<'src>(
 }
 
 #[cfg(feature = "rich-errors")]
+pub type RichError<'src> = ariadne::Report<'src, (&'src str, std::ops::Range<usize>)>;
+
+#[cfg(feature = "rich-errors")]
 pub fn parse_rich<'src>(
-    input: impl ValueInput<'src, Token = Token<'src>, Span = SimpleSpan>,
+    input: impl TokenInput<'src, 'src>,
     value: &'src str,
-) -> Result<Vec<Stmt>, Vec<ariadne::Report<'src, (&'src str, std::ops::Range<usize>)>>> {
+) -> Result<Vec<Stmt>, Vec<RichError<'src>>> {
     let (stmts, errors) = parse(input).into_output_errors();
 
     match (stmts, &errors[..]) {
@@ -438,22 +414,7 @@ pub fn parse_rich<'src>(
     }
 }
 
-pub fn tokenise<'a>(
-    input: &'a str,
-) -> Result<
-    MappedInput<
-        Token<'a>,
-        SimpleSpan,
-        Stream<
-            std::iter::Map<
-                IntoIter<(std::ops::Range<usize>, Token<'a>)>,
-                impl FnMut((std::ops::Range<usize>, Token<'a>)) -> (Token<'a>, SimpleSpan) + 'a,
-            >,
-        >,
-        impl Fn((Token<'a>, SimpleSpan)) -> (Token<'a>, SimpleSpan) + 'a,
-    >,
-    TokenisationError<'a>,
-> {
+pub fn tokenise<'a>(input: &'a str) -> Result<impl TokenInput<'a, 'a>, TokenisationError<'a>> {
     let toks = lexer::tokenise(input)?;
 
     Ok(

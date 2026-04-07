@@ -213,7 +213,11 @@ impl LValue {
             },
             LValue::Index { receiver, index } => {
                 // Future: when Index expressions are supported
-                unimplemented!("Index expressions not yet supported")
+                unimplemented!(
+                    "Index expressions not yet supported {:?}, {:?}",
+                    receiver,
+                    index
+                )
             }
         }
     }
