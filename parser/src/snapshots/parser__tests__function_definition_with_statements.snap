@@ -5,7 +5,9 @@ expression: "test_parse!(\"fn compute(x) { let y = x + 1; y * 2 }\")"
 - FunctionDefinition:
     name: compute
     args:
-      - x
+      - name: x
+        type_annotation: ~
+    return_type: ~
     body:
       - Assignment:
           target:

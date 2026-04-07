@@ -5,7 +5,9 @@ expression: "test_parse!(\"fn factorial(n) { let result = 1; while n > 0 { resul
 - FunctionDefinition:
     name: factorial
     args:
-      - n
+      - name: n
+        type_annotation: ~
+    return_type: ~
     body:
       - Assignment:
           target:

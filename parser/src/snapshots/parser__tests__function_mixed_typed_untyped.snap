@@ -1,0 +1,27 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"fn process(x, y: i32, z) { x + y + z }\")"
+---
+- FunctionDefinition:
+    name: process
+    args:
+      - name: x
+        type_annotation: ~
+      - name: y
+        type_annotation: i32
+      - name: z
+        type_annotation: ~
+    return_type: ~
+    body:
+      - Expr:
+          Binary:
+            a:
+              Binary:
+                a:
+                  Ident: x
+                b:
+                  Ident: y
+                operator: Add
+            b:
+              Ident: z
+            operator: Add

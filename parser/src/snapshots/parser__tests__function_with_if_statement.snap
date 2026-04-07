@@ -5,8 +5,11 @@ expression: "test_parse!(\"fn max(a, b) { if a > b { a } else { b } }\")"
 - FunctionDefinition:
     name: max
     args:
-      - a
-      - b
+      - name: a
+        type_annotation: ~
+      - name: b
+        type_annotation: ~
+    return_type: ~
     body:
       - Expr:
           If:

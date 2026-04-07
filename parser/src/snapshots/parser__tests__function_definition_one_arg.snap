@@ -5,7 +5,9 @@ expression: "test_parse!(\"fn add_one(x) { x + 1 }\")"
 - FunctionDefinition:
     name: add_one
     args:
-      - x
+      - name: x
+        type_annotation: ~
+    return_type: ~
     body:
       - Expr:
           Binary:

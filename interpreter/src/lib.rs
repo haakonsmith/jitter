@@ -328,12 +328,11 @@ impl Interpreter {
     ) -> Result<ExprValue, WalkingError> {
         let value = self
             .lookup(name)
-            .ok_or_else(|| WalkingError::MissingVariable(name.to_string()))?
-            .clone();
+            .ok_or_else(|| WalkingError::MissingVariable(name.to_string()))?;
 
-        let func = value.as_function()?;
+        let func = value.as_function()?.clone();
 
-        self.exec_func(name.to_string(), args, func)
+        self.exec_func(name.to_string(), args, &func)
     }
 
     pub fn assign(&mut self, name: &str, value: ExprValue) -> Result<(), WalkingError> {
@@ -646,10 +645,17 @@ impl Interpreter {
                         }
                     }
                 }
-                Stmt::FunctionDefinition { name, args, body } => {
+                Stmt::FunctionDefinition {
+                    name,
+                    args,
+                    return_type: _,
+                    body,
+                } => {
+                    // Extract just the argument names (ignore type annotations for now)
+                    let arg_names: Vec<String> = args.iter().map(|arg| arg.name.clone()).collect();
                     self.declare(
                         name.to_string(),
-                        ExprValue::function(args.clone(), body.clone()),
+                        ExprValue::function(arg_names, body.clone()),
                     );
                 }
                 Stmt::Return(expr) => {
@@ -858,6 +864,39 @@ mod tests {
     }
 
     #[test]
+    fn test_typed_function_definition() {
+        // Test that type annotations are parsed but don't affect execution
+        let (_interpreter, res) = test_interp!(
+            "
+            fn add(x: i32, y: i32) -> i32 {
+                x + y
+            }
+            add(5, 3)"
+        );
+        assert_eq!(res, Ok(ExprValue::Integer(8)));
+
+        // Test mixed typed and untyped arguments
+        let (_interpreter, res) = test_interp!(
+            "
+            fn process(x, y: i32, z) {
+                x + y + z
+            }
+            process(1, 2, 3)"
+        );
+        assert_eq!(res, Ok(ExprValue::Integer(6)));
+
+        // Test function with only return type
+        let (_interpreter, res) = test_interp!(
+            "
+            fn get_number() -> i32 {
+                42
+            }
+            get_number()"
+        );
+        assert_eq!(res, Ok(ExprValue::Integer(42)));
+    }
+
+    #[test]
     fn test_eval_main_fn() {
         let (_interpreter, res) = {
             {
@@ -874,6 +913,41 @@ mod tests {
                 let res = interpreter.interpret(&stmts);
 
                 assert_eq!(res, Ok(ExprValue::Unit));
+
+                let res = interpreter.lookup_call("main", vec![]);
+                println!("{interpreter:#?}");
+                println!("{res:?}");
+                (interpreter, res)
+            }
+        };
+        assert_eq!(res, Ok(ExprValue::Unit));
+    }
+
+    #[test]
+    fn test_eval_main_fn_2() {
+        let (_interpreter, res) = {
+            {
+                let tokens = tokenise(
+                    "fn main() {
+                        let y = 1;
+
+                        fn f() {
+                           let y = 2;
+                        }
+
+                        f();
+
+                        y
+                    }",
+                )
+                .unwrap();
+                let stmts = parse(tokens).unwrap();
+                let mut interpreter = Interpreter::default();
+                interpreter.push_stack_frame("root".into());
+
+                let res = interpreter.interpret(&stmts);
+
+                assert_eq!(res, Ok(ExprValue::Integer(1)));
 
                 let res = interpreter.lookup_call("main", vec![]);
                 println!("{interpreter:#?}");

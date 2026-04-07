@@ -233,7 +233,6 @@ where
             just(Token::MinusEquals).to(BinaryOperator::Subtract),
         )))
         .then(expr.clone())
-        .then_ignore(just(Token::Semicolon))
         .map(|((lhs, op), rhs)| Stmt::Assignment {
             target: AssignmentTarget::LValue(lhs.clone()),
             rhs: Expr::binary(lhs.to_expr(), rhs, op),
@@ -248,7 +247,6 @@ where
         .then(lvalue.clone())
         .then_ignore(just(Token::Equals))
         .then(expr.clone())
-        .then_ignore(just(Token::Semicolon))
         .map(|((let_token, lval), rhs)| {
             // Convert simple identifier LValues to Patterns for consistency
             let target = match lval {
@@ -263,13 +261,36 @@ where
         })
         .boxed();
 
+    // Parse function argument with optional type: x or x: i32
+    let function_arg = select! { Token::Ident(id) => id.to_owned() }
+        .then(
+            just(Token::Colon)
+                .ignore_then(select! { Token::Ident(id) => id.to_owned() })
+                .or_not(),
+        )
+        .map(|(name, type_annotation)| {
+            if let Some(ty) = type_annotation {
+                FunctionArg::with_type(name, ty)
+            } else {
+                FunctionArg::new(name)
+            }
+        })
+        .boxed();
+
     let function = just(Token::Fn)
         .ignore_then(select! { Token::Ident(id) => id.to_owned() })
         .then(
-            select! { Token::Ident(id) => id.to_owned() }
+            function_arg
                 .separated_by(just(Token::Comma))
+                .allow_trailing()
                 .collect()
                 .delimited_by(just(Token::LParen), just(Token::RParen)),
+        )
+        .then(
+            // Optional return type: -> Type
+            just(Token::Arrow)
+                .ignore_then(select! { Token::Ident(id) => id.to_owned() })
+                .or_not(),
         )
         .then(
             stmt.clone()
@@ -277,7 +298,14 @@ where
                 .collect::<Vec<Stmt>>()
                 .delimited_by(just(Token::LCurly), just(Token::RCurly)),
         )
-        .map(|((name, args), body)| Stmt::FunctionDefinition { name, args, body })
+        .map(
+            |(((name, args), return_type), body)| Stmt::FunctionDefinition {
+                name,
+                args,
+                return_type,
+                body,
+            },
+        )
         .boxed();
 
     let struct_stmt = just(Token::Struct)
@@ -299,21 +327,16 @@ where
 
     let break_stmt = just(Token::Break)
         .ignore_then(expr.clone().or_not())
-        .then_ignore(just(Token::Semicolon))
         .map(|binding| Stmt::Break { binding })
         .boxed();
 
     let return_stmt = just(Token::Return)
         .ignore_then(expr.clone())
-        .then_ignore(just(Token::Semicolon))
         .map(Stmt::Return)
         .boxed();
 
     // Expression as statement
-    let expr_stmt = expr
-        .map(Stmt::Expr)
-        .then_ignore(just(Token::Semicolon).or_not())
-        .boxed();
+    let expr_stmt = expr.map(Stmt::Expr).boxed();
 
     choice((
         return_stmt,
@@ -337,8 +360,9 @@ where
         stmt_parser(expr, stmt.clone())
     });
 
+    // stmt.clone().repeated().collect::<Vec<Stmt>>().boxed()
     stmt.clone().repeated().collect::<Vec<Stmt>>().boxed()
-    // .then(stmt.or_not())
+    // .then(stmt.then_ignore(just(Token::Semicolon)).or_not())
     // .map(|(mut stmts, final_stmt)| {
     //     if let Some(final_stmt) = final_stmt {
     //         stmts.push(final_stmt);
@@ -796,5 +820,45 @@ mod tests {
     fn test_mixed_assignments() {
         // Mix of let, field assignment, and regular assignment
         insta::assert_yaml_snapshot!(test_parse!("let obj = Thing { x: 1 }; obj.x = 2; y = 3;"));
+    }
+
+    #[test]
+    fn test_function_with_type_annotations() {
+        // Function with typed arguments
+        insta::assert_yaml_snapshot!(test_parse!("fn add(x: i32, y: i32) { x + y }"));
+    }
+
+    #[test]
+    fn test_function_with_return_type() {
+        // Function with return type annotation
+        insta::assert_yaml_snapshot!(test_parse!("fn add(x: i32, y: i32) -> i32 { x + y }"));
+    }
+
+    #[test]
+    fn test_function_mixed_typed_untyped() {
+        // Function with some typed and some untyped arguments
+        insta::assert_yaml_snapshot!(test_parse!("fn process(x, y: i32, z) { x + y + z }"));
+    }
+
+    #[test]
+    fn test_function_no_types() {
+        // Function with no type annotations (dynamic)
+        insta::assert_yaml_snapshot!(test_parse!("fn add(x, y) { x + y }"));
+    }
+
+    #[test]
+    fn test_function_only_return_type() {
+        // Function with only return type annotation
+        insta::assert_yaml_snapshot!(test_parse!("fn get_number() -> i32 { 42 }"));
+    }
+    #[test]
+    fn test_function_only_return_type_2() {
+        // Function with only return type annotation
+        insta::assert_yaml_snapshot!(test_parse!(
+            "fn get_number() -> i32 {
+            42;
+            42
+        }"
+        ));
     }
 }

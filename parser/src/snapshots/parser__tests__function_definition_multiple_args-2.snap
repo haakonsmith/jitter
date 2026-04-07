@@ -5,9 +5,13 @@ expression: "test_parse!(\"fn sum(a, b, c) { a + b + c }\")"
 - FunctionDefinition:
     name: sum
     args:
-      - a
-      - b
-      - c
+      - name: a
+        type_annotation: ~
+      - name: b
+        type_annotation: ~
+      - name: c
+        type_annotation: ~
+    return_type: ~
     body:
       - Expr:
           Binary:

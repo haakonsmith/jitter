@@ -1,0 +1,50 @@
+// Example: Optional Type Annotations in Jitter
+
+// Function with no type annotations (fully dynamic)
+fn add_dynamic(x, y) {
+    x + y
+}
+
+// Function with type annotations (for documentation)
+fn add_typed(x: i32, y: i32) -> i32 {
+    x + y
+}
+
+// Mixed: some arguments typed, some not
+fn process_mixed(name, count: i32, multiplier) {
+    count * multiplier
+}
+
+// Function with only return type
+fn get_magic_number() -> i32 {
+    42
+}
+
+// Complex example with structs
+struct Point { x: i32, y: i32 }
+
+fn distance_squared(p1: Point, p2: Point) -> i32 {
+    let dx = p2.x - p1.x;
+    let dy = p2.y - p1.y;
+    dx * dx + dy * dy
+}
+
+// Main function demonstrating usage
+fn main() {
+    // All functions work the same regardless of type annotations
+    let result1 = add_dynamic(5, 3);
+    let result2 = add_typed(5, 3);
+    let result3 = process_mixed("test", 10, 2);
+    let magic = get_magic_number();
+
+    // Types don't enforce anything at runtime yet
+    // This still works even though we said i32:
+    let result4 = add_typed(5.5, 3.2);
+
+    // Struct example
+    let p1 = Point { x: 0, y: 0 };
+    let p2 = Point { x: 3, y: 4 };
+    let dist = distance_squared(p1, p2);
+}
+
+main();

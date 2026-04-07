@@ -117,6 +117,30 @@ pub struct MemberInit {
     pub expr: Expr,
 }
 
+/// Function argument with optional type annotation
+#[derive(Debug, PartialEq, Eq, Clone, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub struct FunctionArg {
+    pub name: String,
+    pub type_annotation: Option<String>,
+}
+
+impl FunctionArg {
+    pub fn new(name: String) -> Self {
+        FunctionArg {
+            name,
+            type_annotation: None,
+        }
+    }
+
+    pub fn with_type(name: String, type_annotation: String) -> Self {
+        FunctionArg {
+            name,
+            type_annotation: Some(type_annotation),
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum Stmt {
@@ -127,7 +151,8 @@ pub enum Stmt {
     Return(Expr),
     FunctionDefinition {
         name: String,
-        args: Vec<String>,
+        args: Vec<FunctionArg>,
+        return_type: Option<String>,
         body: Vec<Stmt>,
     },
     StructDefinition {
