@@ -113,7 +113,7 @@ fn scope_isolation() {
 fn native_functions() {
     let mut interpreter = Interpreter::default();
     interpreter.add_root_frame();
-    interpreter.declare_label(
+    interpreter.declare(
         "print",
         ExprValue::native_func(Rc::new(|args| {
             println!("{args:?}");
@@ -231,6 +231,6 @@ fn main_fn_scoping() {
     let res = interpreter.interpret(&stmts);
     insta::assert_ron_snapshot!("main_define", res);
 
-    let res = interpreter.lookup_call_label("main", vec![]);
+    let res = interpreter.lookup_call("main", vec![]);
     insta::assert_ron_snapshot!("main_call", res);
 }
