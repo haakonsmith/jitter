@@ -9,48 +9,46 @@ expression: "test_parse!(\"fn factorial(n) { let result = 1; while n > 0 { resul
         type_annotation: ~
     return_type: ~
     body:
+      - Assignment:
+          target:
+            Pattern:
+              Ident: result
+          rhs:
+            Integer: 1
+          declaration: true
       - Expr:
-          Block:
-            - Assignment:
-                target:
-                  Pattern:
-                    Ident: result
-                rhs:
-                  Integer: 1
-                declaration: true
-            - Expr:
-                While:
-                  condition:
+          While:
+            condition:
+              Binary:
+                a:
+                  Ident: n
+                b:
+                  Integer: 0
+                operator: GreaterThan
+            body:
+              - Assignment:
+                  target:
+                    LValue:
+                      Ident: result
+                  rhs:
+                    Binary:
+                      a:
+                        Ident: result
+                      b:
+                        Ident: n
+                      operator: Multiply
+                  declaration: false
+              - Assignment:
+                  target:
+                    LValue:
+                      Ident: n
+                  rhs:
                     Binary:
                       a:
                         Ident: n
                       b:
-                        Integer: 0
-                      operator: GreaterThan
-                  body:
-                    - Assignment:
-                        target:
-                          LValue:
-                            Ident: result
-                        rhs:
-                          Binary:
-                            a:
-                              Ident: result
-                            b:
-                              Ident: n
-                            operator: Multiply
-                        declaration: false
-                    - Assignment:
-                        target:
-                          LValue:
-                            Ident: n
-                        rhs:
-                          Binary:
-                            a:
-                              Ident: n
-                            b:
-                              Integer: 1
-                            operator: Subtract
-                        declaration: false
-            - Expr:
-                Ident: result
+                        Integer: 1
+                      operator: Subtract
+                  declaration: false
+      - Expr:
+          Ident: result

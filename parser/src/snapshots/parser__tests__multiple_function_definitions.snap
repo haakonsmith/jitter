@@ -7,9 +7,8 @@ expression: "test_parse!(\"fn foo() { 1 } fn bar(x) { x + 1 }\")"
     args: []
     return_type: ~
     body:
-      stmts:
-        - Expr:
-            Integer: 1
+      - Expr:
+          Integer: 1
 - FunctionDefinition:
     name: bar
     args:
@@ -17,11 +16,10 @@ expression: "test_parse!(\"fn foo() { 1 } fn bar(x) { x + 1 }\")"
         type_annotation: ~
     return_type: ~
     body:
-      stmts:
-        - Expr:
-            Binary:
-              a:
-                Ident: x
-              b:
-                Integer: 1
-              operator: Add
+      - Expr:
+          Binary:
+            a:
+              Ident: x
+            b:
+              Integer: 1
+            operator: Add

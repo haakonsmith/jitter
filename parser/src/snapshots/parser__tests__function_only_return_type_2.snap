@@ -8,8 +8,6 @@ expression: "test_parse!(\"fn get_number() -> i32 {\n            42;\n          
     return_type: i32
     body:
       - Expr:
-          Block:
-            - Expr:
-                Integer: 42
-            - Expr:
-                Integer: 42
+          Integer: 42
+      - Expr:
+          Integer: 42

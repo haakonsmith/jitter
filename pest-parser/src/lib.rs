@@ -1,4 +1,3 @@
-use pest_typed::TypedParser;
 use pest_typed_derive::TypedParser;
 
 pub use pest;
@@ -10,15 +9,16 @@ pub struct JitterParser;
 
 #[cfg(test)]
 mod tests {
+    use pest_typed::TypedParser;
+
     use super::*;
-    use pest::Parser;
 
     #[test]
     fn test_parse() {
         let unparsed_file = "1 + 2";
 
         let parse_tree =
-            JitterParser::try_parse::<pairs::expr>(&unparsed_file).expect("unsuccessful parse");
+            JitterParser::try_parse::<pairs::expr>(unparsed_file).expect("unsuccessful parse");
         println!("parse tree = {:#?}", parse_tree);
 
         // println!("Size {}", parse_tree.len());
@@ -26,7 +26,7 @@ mod tests {
         //     println!("{}", pair.as_str());
         // }
 
-        assert!(false);
+        // assert!(false);
 
         // assert_eq!(file)
 

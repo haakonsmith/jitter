@@ -10,11 +10,9 @@ expression: "test_parse!(\"fn add_one(x) { x + 1 }\")"
     return_type: ~
     body:
       - Expr:
-          Block:
-            - Expr:
-                Binary:
-                  a:
-                    Ident: x
-                  b:
-                    Integer: 1
-                  operator: Add
+          Binary:
+            a:
+              Ident: x
+            b:
+              Integer: 1
+            operator: Add

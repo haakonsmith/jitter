@@ -12,19 +12,17 @@ expression: "test_parse!(\"fn max(a, b) { if a > b { a } else { b } }\")"
     return_type: ~
     body:
       - Expr:
-          Block:
-            - Expr:
-                If:
-                  condition:
-                    Binary:
-                      a:
-                        Ident: a
-                      b:
-                        Ident: b
-                      operator: GreaterThan
-                  then_branch:
-                    - Expr:
-                        Ident: a
-                  else_branch:
-                    - Expr:
-                        Ident: b
+          If:
+            condition:
+              Binary:
+                a:
+                  Ident: a
+                b:
+                  Ident: b
+                operator: GreaterThan
+            then_branch:
+              - Expr:
+                  Ident: a
+            else_branch:
+              - Expr:
+                  Ident: b
