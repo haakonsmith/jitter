@@ -1,4 +1,4 @@
-use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
+use criterion::{BatchSize, Criterion, Throughput, criterion_group, criterion_main};
 use parser::{parse, tokenise};
 use std::hint::black_box;
 
@@ -48,44 +48,35 @@ main()";
 
 fn bench_tokenise(c: &mut Criterion) {
     let mut group = c.benchmark_group("tokenise");
-    group.bench_function("simple", |b| {
-        b.iter(|| tokenise(black_box(SIMPLE)).unwrap())
-    });
-    group.bench_function("arithmetic", |b| {
-        b.iter(|| tokenise(black_box(ARITHMETIC)).unwrap())
-    });
-    group.bench_function("functions", |b| {
-        b.iter(|| tokenise(black_box(FUNCTIONS)).unwrap())
-    });
-    group.bench_function("complex", |b| {
-        b.iter(|| tokenise(black_box(COMPLEX)).unwrap())
-    });
+
+    for (name, input) in [
+        ("simple", SIMPLE),
+        ("arithmetic", ARITHMETIC),
+        ("functions", FUNCTIONS),
+        ("complex", COMPLEX),
+    ] {
+        group.throughput(Throughput::Bytes(input.len() as u64));
+        group.bench_function(name, |b| b.iter(|| tokenise(black_box(input)).unwrap()));
+    }
+
     group.finish();
 }
 
 fn bench_parse(c: &mut Criterion) {
     let mut group = c.benchmark_group("parse");
 
-    group.bench_function("simple", |b| {
-        b.iter_batched(|| tokenise(SIMPLE).unwrap(), parse, BatchSize::SmallInput)
-    });
-    group.bench_function("arithmetic", |b| {
-        b.iter_batched(
-            || tokenise(ARITHMETIC).unwrap(),
-            parse,
-            BatchSize::SmallInput,
-        )
-    });
-    group.bench_function("functions", |b| {
-        b.iter_batched(
-            || tokenise(FUNCTIONS).unwrap(),
-            parse,
-            BatchSize::SmallInput,
-        )
-    });
-    group.bench_function("complex", |b| {
-        b.iter_batched(|| tokenise(COMPLEX).unwrap(), parse, BatchSize::SmallInput)
-    });
+    for (name, input) in [
+        ("simple", SIMPLE),
+        ("arithmetic", ARITHMETIC),
+        ("functions", FUNCTIONS),
+        ("complex", COMPLEX),
+    ] {
+        group.throughput(Throughput::Bytes(input.len() as u64));
+        group.bench_function(name, |b| {
+            b.iter_batched(|| tokenise(input).unwrap(), parse, BatchSize::SmallInput)
+        });
+    }
+
     group.finish();
 }
 

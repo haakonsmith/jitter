@@ -18,6 +18,9 @@ ariadne = "0.6.0"
 insta.opt-level = 3
 similar.opt-level = 3
 
+[profile.release]
+debug = true
+
 
 # [dependencies]
 # lexer = { workspace = true }
@@ -32,3 +35,7 @@ similar.opt-level = 3
 
 # [patch.crates-io]
 # dynasmrt = {git = "https://github.com/recmo/dynasm-rs"}
+
+[profile.samply]
+inherits = "release"
+debug = true
