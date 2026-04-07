@@ -132,7 +132,16 @@ impl std::fmt::Display for ExprValue {
             ExprValue::Float(x) => write!(f, "{x}"),
             ExprValue::Object(obj) => write!(f, "{:?}: {:?}", obj.name, obj.members),
             ExprValue::Function(function) => {
-                write!(f, "{function:?}")
+                match function.as_ref() {
+                    FunctionInner::NativeFunction(_) => {
+                        write!(f, "<native function>")
+                    }
+                    FunctionInner::InterpFunction { args, body } => {
+                        write!(f, "<interp function> ({})", args.len())
+                    }
+                }
+                // write!(f, "{function:?}")
+                // write!(f, "Function body...")
             }
         }
     }
@@ -201,6 +210,28 @@ impl fmt::Debug for Interpreter {
     }
 }
 
+pub struct StackFormatter<'a>(&'a Interpreter);
+
+impl<'a> StackFormatter<'a> {
+    pub fn new(interpreter: &'a Interpreter) -> Self {
+        Self(interpreter)
+    }
+}
+
+impl<'a> fmt::Display for StackFormatter<'a> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> Result<(), fmt::Error> {
+        for (i, frame) in self.0.stack_frames.iter().enumerate() {
+            writeln!(f, "Frame {i}:")?;
+            for variable in &frame.variables {
+                if let Some(label) = self.0.interner.resolve(variable.symbol) {
+                    writeln!(f, "  {label}: {}", variable.value)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
 impl Interpreter {
     pub fn add_root_frame(&mut self) {
         let symbol = self.interner.get_or_intern_static("<root>");
@@ -216,6 +247,10 @@ impl Interpreter {
                 ExprValue::Unit
             })),
         );
+    }
+
+    pub fn stack_formatter(&self) -> StackFormatter<'_> {
+        StackFormatter::new(self)
     }
 
     fn exec_func(

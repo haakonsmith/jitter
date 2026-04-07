@@ -1,0 +1,20 @@
+fn fib(n) {
+    if n == 0 { return 0; }
+    if n == 1 { return 1; }
+
+    fib(n - 1) + fib(n - 2)
+}
+
+let arr = Struct { _0: 1 };
+
+fn new_array(n) {
+    let i = 0;
+    let arr = Struct {};
+
+    while i < n {
+        i += 1;
+        arr[i] = 1;
+    }
+
+    arr
+}

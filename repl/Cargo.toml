@@ -13,3 +13,4 @@ ariadne = { workspace = true }
 interpreter = { workspace = true }
 parser = { workspace = true }
 ast = { workspace = true }
+rustyline = "18.0.0"

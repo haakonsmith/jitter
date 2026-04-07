@@ -1,4 +1,4 @@
-use std::io::{BufRead, BufReader, Read, Write as _};
+use std::io::{BufRead, BufReader, Read, Write as _, stdin};
 
 use ariadne::{Color, Label, Report, ReportKind, Source};
 use clap::Parser;
@@ -6,33 +6,45 @@ use clap_stdin::FileOrStdin;
 use eyre::bail;
 use interpreter::{ExprValue, Interpreter};
 use parser::{Rich, lexer::Token};
+use rustyline::error::ReadlineError;
 
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
 struct Args {
     #[clap(default_value = "-")]
     input: FileOrStdin,
+    #[clap(long, short)]
+    wait: bool,
 }
 
 fn main() -> color_eyre::Result<()> {
     let args = Args::parse();
 
+    let mut interpreter = create_interpreter();
     if args.input.is_stdin() {
-        run_interactive(args.input)
+        run_interactive(&mut interpreter)
     } else {
-        run_file(args.input)
+        let name = args.input.filename().to_string();
+        run_file(&mut interpreter, args.input.into_reader()?)?;
+
+        if args.wait {
+            println!("Loaded {name}");
+            run_interactive(&mut interpreter)?;
+        }
+
+        Ok(())
     }
 }
 
-fn run_file(input: FileOrStdin) -> color_eyre::Result<()> {
+fn run_file(interpreter: &mut Interpreter, mut input: impl Read) -> color_eyre::Result<()> {
     let mut buf = Vec::new();
-    input.into_reader()?.read_to_end(&mut buf)?;
+    input.read_to_end(&mut buf)?;
     let source = String::from_utf8(buf)?;
 
-    let mut interpreter = create_interpreter();
     let stmts = parse_stmts(&source)?;
 
     match interpreter.interpret(&stmts) {
+        Ok(ExprValue::Unit) => {}
         Ok(val) => println!("{val:?}"),
         Err(err) => println!("{err:?}"),
     }
@@ -40,18 +52,46 @@ fn run_file(input: FileOrStdin) -> color_eyre::Result<()> {
     Ok(())
 }
 
-fn run_interactive(input: FileOrStdin) -> color_eyre::Result<()> {
+fn run_interactive(interpreter: &mut Interpreter) -> color_eyre::Result<()> {
     println!("Welcome to JITTER repl");
 
-    let mut interpreter = create_interpreter();
-    let reader = BufReader::new(input.into_reader()?).lines();
+    let mut rl = rustyline::DefaultEditor::new()?;
 
     print_prompt()?;
 
-    for line in reader {
-        let line = line?;
+    loop {
+        let line = match rl.readline(">> ") {
+            Ok(line) => line,
+            Err(ReadlineError::Interrupted) => {
+                println!("CTRL-C");
+                break;
+            }
+            Err(ReadlineError::Eof) => {
+                println!("CTRL-D");
+                break;
+            }
+            Err(e) => {
+                println!("{e}");
+                continue;
+            }
+        };
 
-        if handle_repl_command(&line, &interpreter) {
+        if let Some(cmd) = line.strip_prefix(":") {
+            match cmd {
+                "quit" | "exit" => break,
+                "list" | "l" => {
+                    println!("{}", interpreter.stack_formatter());
+
+                    continue;
+                }
+                // "r" | "reload" => break,
+                _ => println!("Unknown command: {cmd}"),
+            }
+        }
+
+        rl.add_history_entry(line.as_str())?;
+
+        if handle_repl_command(&line, interpreter) {
             print_prompt()?;
             continue;
         }
