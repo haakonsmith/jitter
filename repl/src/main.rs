@@ -10,6 +10,7 @@ use parser::{Rich, lexer::Token};
 #[derive(Parser, Debug)]
 #[command(version, about, long_about = None)]
 struct Args {
+    #[clap(default_value = "-")]
     input: FileOrStdin,
 }
 

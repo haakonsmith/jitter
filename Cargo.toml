@@ -1,14 +1,13 @@
-[package]
-name = "jitter"
-version = "0.1.0"
-edition = "2024"
+# [package]
+# name = "jitter"
+# version = "0.1.0"
+# edition = "2024"
 
 [workspace]
 resolver = "2"
-members = ["assembler", "lexer", "parser", "repl", "interpreter", "pest-parser", "ast"]
+members = ["lexer", "parser", "repl", "interpreter", "pest-parser", "ast"]
 
 [workspace.dependencies]
-assembler = { path = "./assembler" }
 lexer = { path = "./lexer" }
 parser = { path = "./parser" }
 ast = { path = "./ast" }
@@ -20,15 +19,14 @@ insta.opt-level = 3
 similar.opt-level = 3
 
 
-[dependencies]
-assembler = { workspace = true }
-lexer = { workspace = true }
-parser = { workspace = true }
+# [dependencies]
+# lexer = { workspace = true }
+# parser = { workspace = true }
 
-bitfield-struct = "0.10.1"
-# dynasmrt = "3.0.1"
-dynasmrt = { git = "https://github.com/recmo/dynasm-rs", branch = "recmo/macos-cachelines" }
-thiserror = "2.0.11"
+# bitfield-struct = "0.10.1"
+# # dynasmrt = "3.0.1"
+# dynasmrt = { git = "https://github.com/recmo/dynasm-rs", branch = "recmo/macos-cachelines" }
+# thiserror = "2.0.11"
 
 
 
