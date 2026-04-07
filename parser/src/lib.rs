@@ -868,6 +868,7 @@ mod tests {
         // Function with only return type annotation
         insta::assert_yaml_snapshot!(test_parse!("fn get_number() -> i32 { 42 }"));
     }
+
     #[test]
     fn test_function_only_return_type_2() {
         // Function with only return type annotation
@@ -878,4 +879,18 @@ mod tests {
         }"
         ));
     }
+
+    #[test]
+    fn test_array_literal() {}
+
+    // #[test]
+    // fn test_string_literal() {
+    //     // Function with only return type annotation
+    //     insta::assert_yaml_snapshot!(test_parse!(
+    //         "fn get_number() -> i32 {
+    //         42;
+    //         42
+    //     }"
+    //     ));
+    // }
 }

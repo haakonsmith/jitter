@@ -24,7 +24,7 @@ pub enum WalkingError {
     #[error("Variable '{0:?}' is not defined")]
     MissingVariable(String),
     #[error("Symbol '{0:?}' is not defined")]
-    MissingSymbol(Option<String>),
+    MissingSymbol(Symbol),
     #[error("Function '{0:?}' is not defined")]
     MissingFunction(String),
     #[error("Expected {0} args, got {1}")]
@@ -350,7 +350,11 @@ impl Interpreter {
         args: Vec<ExprValue>,
     ) -> Result<ExprValue, WalkingError> {
         let value = self.lookup(symbol).ok_or_else(|| {
-            WalkingError::MissingSymbol(self.interner.resolve(symbol).map(|s| s.to_string()))
+            self.interner
+                .resolve(symbol)
+                .map(|s| s.to_string())
+                .map(WalkingError::MissingVariable)
+                .unwrap_or_else(|| WalkingError::MissingSymbol(symbol))
         })?;
 
         let func = value.as_function()?.clone();
@@ -369,7 +373,11 @@ impl Interpreter {
                     .find(|var| var.symbol == symbol)
             })
             .ok_or_else(|| {
-                WalkingError::MissingSymbol(self.interner.resolve(symbol).map(|s| s.to_string()))
+                self.interner
+                    .resolve(symbol)
+                    .map(|s| s.to_string())
+                    .map(WalkingError::MissingVariable)
+                    .unwrap_or_else(|| WalkingError::MissingSymbol(symbol))
             })?;
 
         var.value = value;
@@ -382,7 +390,10 @@ impl Interpreter {
         label: impl AsRef<str>,
         value: ExprValue,
     ) -> Result<(), WalkingError> {
-        let symbol = self.intern(label);
+        let symbol = self
+            .interner
+            .get(label.as_ref())
+            .ok_or_else(|| WalkingError::MissingVariable(label.as_ref().to_string()))?;
         self.assign(symbol, value)
     }
 
