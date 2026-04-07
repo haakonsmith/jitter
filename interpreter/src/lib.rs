@@ -1,4 +1,8 @@
-use std::{collections::HashMap, fmt, rc::Rc};
+use std::{
+    collections::{BTreeMap, HashMap},
+    fmt,
+    rc::Rc,
+};
 
 use ast::{
     AssignmentTarget, BinaryOperator, Expr, LValue, MemberDefinition, Pattern, Stmt, UnaryOperator,
@@ -70,7 +74,7 @@ pub enum FunctionInner {
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct ObjectData {
     pub name: String,
-    pub members: HashMap<String, ExprValue>,
+    pub members: BTreeMap<String, ExprValue>,
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -94,7 +98,7 @@ impl ExprValue {
         ExprValue::Function(Rc::new(FunctionInner::InterpFunction { args, body }))
     }
 
-    pub fn object(name: String, members: HashMap<String, ExprValue>) -> ExprValue {
+    pub fn object(name: String, members: BTreeMap<String, ExprValue>) -> ExprValue {
         ExprValue::Object(Rc::new(ObjectData { name, members }))
     }
 
@@ -130,19 +134,26 @@ impl std::fmt::Display for ExprValue {
             ExprValue::Integer(n) => write!(f, "{n}"),
             ExprValue::Bool(n) => write!(f, "{n}"),
             ExprValue::Float(x) => write!(f, "{x}"),
-            ExprValue::Object(obj) => write!(f, "{:?}: {:?}", obj.name, obj.members),
-            ExprValue::Function(function) => {
-                match function.as_ref() {
-                    FunctionInner::NativeFunction(_) => {
-                        write!(f, "<native function>")
-                    }
-                    FunctionInner::InterpFunction { args, body } => {
-                        write!(f, "<interp function> ({})", args.len())
+            ExprValue::Object(obj) => {
+                write!(f, "{}: {{ ", obj.name)?;
+                let mut members = obj.members.iter().peekable();
+                while let Some((key, value)) = members.next() {
+                    if members.peek().is_some() {
+                        write!(f, "{}: {}, ", key, value)?;
+                    } else {
+                        write!(f, "{}: {}", key, value)?;
                     }
                 }
-                // write!(f, "{function:?}")
-                // write!(f, "Function body...")
+                write!(f, " }}")
             }
+            ExprValue::Function(function) => match function.as_ref() {
+                FunctionInner::NativeFunction(_) => {
+                    write!(f, "<native function>")
+                }
+                FunctionInner::InterpFunction { args, body: _ } => {
+                    write!(f, "<interp function> ({})", args.len())
+                }
+            },
         }
     }
 }
@@ -245,6 +256,55 @@ impl Interpreter {
                 println!("{args:?}");
 
                 ExprValue::Unit
+            })),
+        );
+
+        self.declare_label(
+            "length",
+            ExprValue::native_func(Rc::new(|args| {
+                if let Some(ExprValue::Object(obj)) = args.first() {
+                    ExprValue::Integer(obj.members.len() as _)
+                } else {
+                    ExprValue::Unit
+                }
+            })),
+        );
+
+        self.declare_label(
+            "keys",
+            ExprValue::native_func(Rc::new(|args| {
+                if let Some(ExprValue::Object(obj)) = args.first() {
+                    ExprValue::Object(Rc::new(ObjectData {
+                        name: "keys".to_string(),
+                        members: obj
+                            .members
+                            .keys()
+                            .enumerate()
+                            .map(|(i, k)| (i.to_string(), ExprValue::Integer(i as _)))
+                            .collect(),
+                    }))
+                } else {
+                    ExprValue::Unit
+                }
+            })),
+        );
+
+        self.declare_label(
+            "values",
+            ExprValue::native_func(Rc::new(|args| {
+                if let Some(ExprValue::Object(obj)) = args.first() {
+                    ExprValue::Object(Rc::new(ObjectData {
+                        name: "values".to_string(),
+                        members: obj
+                            .members
+                            .values()
+                            .enumerate()
+                            .map(|(i, v)| (i.to_string(), v.clone()))
+                            .collect(),
+                    }))
+                } else {
+                    ExprValue::Unit
+                }
             })),
         );
     }
@@ -484,9 +544,36 @@ impl Interpreter {
                     )),
                 }
             }
-            LValue::Index { .. } => Err(WalkingError::InvalidDataType(
-                "Index assignment not yet supported".to_string(),
-            )),
+            LValue::Index { receiver, index } => {
+                // Get the object, modify it, and put it back
+                let obj = self.eval(receiver)?;
+                let obj_data = obj.as_object()?;
+
+                // Create a new object with the updated field
+                let mut new_members = obj_data.members.clone();
+
+                match self.eval(index)? {
+                    ExprValue::Integer(x) => new_members.insert(x.to_string(), value),
+                    x => return Err(WalkingError::InvalidDataType(x.to_string())),
+                };
+
+                let new_obj = ExprValue::object(obj_data.name.clone(), new_members);
+
+                // Now we need to assign the new object back to wherever it came from
+                match receiver.as_ref() {
+                    Expr::Ident(name) => self.assign_label(name, new_obj),
+                    Expr::FieldAccess { reciever, accessor } => self.assign_lvalue(
+                        &LValue::Field {
+                            receiver: reciever.clone(),
+                            field: accessor.clone(),
+                        },
+                        new_obj,
+                    ),
+                    _ => Err(WalkingError::InvalidDataType(
+                        "Cannot assign to this expression".to_string(),
+                    )),
+                }
+            }
         }
     }
 
@@ -550,6 +637,17 @@ impl Interpreter {
             E::Integer(x) => Ok(EV::Integer(*x)),
             E::Float(x) => Ok(EV::Float(x.into_inner())),
             E::Bool(x) => Ok(EV::Bool(*x)),
+            E::IndexAccess { reciever, expr } => {
+                let val = self.eval(expr)?;
+                let receiver_val = self.eval(reciever)?;
+
+                if let EV::Object(obj) = receiver_val
+                    && let Some(val) = obj.members.get(&val.to_string())
+                {
+                    return Ok(val.clone());
+                }
+                Err(WalkingError::MissingField(val.to_string()))
+            }
             E::Call(reciever, args) => {
                 let mut evaled_args = Vec::with_capacity(args.len());
                 for arg in args {
@@ -653,7 +751,7 @@ impl Interpreter {
                 }
             }
             E::StructInit { name, members } => {
-                let mut obj = HashMap::new();
+                let mut obj = BTreeMap::new();
 
                 for member in members {
                     obj.insert(member.name.clone(), self.eval(&member.expr)?);

@@ -1,0 +1,10 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"arr[0];\")"
+---
+- Expr:
+    IndexAccess:
+      reciever:
+        Ident: arr
+      expr:
+        Integer: 0

@@ -96,6 +96,12 @@ pub enum Token<'a> {
     #[token(")")]
     RParen,
 
+    #[token("[")]
+    LSquare,
+
+    #[token("]")]
+    RSquare,
+
     #[token("struct")]
     Struct,
 
@@ -108,7 +114,7 @@ pub enum Token<'a> {
     #[regex(r"0|([1-9][0-9]*(.[0-9]+)?)", priority = 1, callback = |lex| lex.slice().parse::<f64>().ok())]
     Float(f64),
 
-    #[regex("[a-zA-z_][a-zA-z_0-9]*")]
+    #[regex("[a-zA-Z_][a-zA-Z_0-9]*")]
     Ident(&'a str),
 }
 
@@ -158,6 +164,8 @@ impl Display for Token<'_> {
             Token::If => write!(f, "if"),
             Token::Else => write!(f, "else"),
             Token::Float(float) => write!(f, "{float}"),
+            Token::LSquare => write!(f, "["),
+            Token::RSquare => write!(f, "]"),
         }
     }
 }

@@ -82,6 +82,10 @@ pub enum Expr {
     Integer(isize),
     Float(OrderedFloat<f64>),
     Bool(bool),
+    IndexAccess {
+        reciever: Box<Expr>,
+        expr: Box<Expr>,
+    },
     StructInit {
         name: String,
         members: Vec<MemberInit>,

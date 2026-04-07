@@ -27,6 +27,11 @@ fn block_body<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src>>(
         .boxed()
 }
 
+enum RecieverType {
+    Call,
+    Index,
+}
+
 /// Builds an expression parser that can reference a statement parser for while loop bodies
 fn expr_parser<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src> + 'tokens>(
     stmt: impl TokenParser<'tokens, 'src, I, Stmt> + 'tokens,
@@ -46,7 +51,7 @@ fn expr_parser<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src> + 'tokens>(
             .map(|(name, members)| Expr::StructInit { name, members })
             .boxed();
 
-        // Atoms: integers, identifiers, and parenthesized expressions
+        // Atoms: integers, identifiers, parenthesized expressions, etc
         let atom = choice((
             expr.clone()
                 .delimited_by(just(Token::LParen), just(Token::RParen)),
@@ -86,22 +91,34 @@ fn expr_parser<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src> + 'tokens>(
                                 .collect::<Vec<Expr>>()
                                 .delimited_by(just(Token::LParen), just(Token::RParen)),
                         )
-                        .map(|(method, args)| (method, Some(args))),
+                        .map(|(method, args)| (RecieverType::Call, method, Some(args))),
+                    // Index access: [expr]
+                    expr.clone()
+                        .delimited_by(just(Token::LSquare), just(Token::RSquare))
+                        .map(|expr| (RecieverType::Index, String::new(), Some(vec![expr]))),
                     // Field access: .field
                     just(Token::Dot)
                         .ignore_then(select! { Token::Ident(name) => name.to_owned() })
-                        .map(|field| (field, None)),
+                        .map(|field| (RecieverType::Call, field, None)),
                     // Function call: ()
                     expr.clone()
                         .separated_by(just(Token::Comma))
                         .allow_trailing()
                         .collect::<Vec<Expr>>()
                         .delimited_by(just(Token::LParen), just(Token::RParen))
-                        .map(|args| (String::new(), Some(args))),
+                        .map(|args| (RecieverType::Call, String::new(), Some(args))),
                 ))
                 .repeated(),
-                |receiver, (name, args_opt)| {
-                    if name.is_empty() {
+                |receiver, (ty, name, args_opt)| {
+                    if let Some([expr]) = args_opt.as_deref()
+                        && matches!(ty, RecieverType::Index)
+                    {
+                        // Index access
+                        Expr::IndexAccess {
+                            reciever: Box::new(receiver),
+                            expr: Box::new(expr.clone()),
+                        }
+                    } else if name.is_empty() {
                         // Function call
                         Expr::Call(Box::new(receiver), args_opt.unwrap())
                     } else if let Some(args) = args_opt {
@@ -218,6 +235,10 @@ fn stmt_parser<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src> + 'tokens>(
         .clone()
         .try_map(|e, span| match e {
             Expr::Ident(name) => Ok(LValue::Ident(name)),
+            Expr::IndexAccess { reciever, expr } => Ok(LValue::Index {
+                receiver: reciever,
+                index: expr,
+            }),
             Expr::FieldAccess { reciever, accessor } => Ok(LValue::Field {
                 receiver: reciever,
                 field: accessor,
@@ -881,7 +902,10 @@ mod tests {
     }
 
     #[test]
-    fn test_array_literal() {}
+    fn test_array_index() {
+        insta::assert_yaml_snapshot!(test_parse!("arr[0];"));
+        insta::assert_yaml_snapshot!(test_parse!("arr[0] = 1;"));
+    }
 
     // #[test]
     // fn test_string_literal() {
