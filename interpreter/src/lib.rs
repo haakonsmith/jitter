@@ -786,6 +786,7 @@ impl Interpreter {
                 let symbol = self.intern(method);
                 self.exec_func(symbol, evaled_args, func)
             }
+            _ => todo!(),
         }
     }
 

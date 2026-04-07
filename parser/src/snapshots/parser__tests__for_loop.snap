@@ -1,0 +1,11 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"for x in arr {  }\")"
+---
+- Expr:
+    For:
+      place:
+        Ident: x
+      target:
+        Ident: arr
+      body: []

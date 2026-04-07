@@ -69,10 +69,10 @@ pub enum Token<'a> {
     Let,
     #[token("for")]
     For,
-    #[token("break")]
-    Break,
     #[token("in")]
     In,
+    #[token("break")]
+    Break,
     #[token("while")]
     While,
     #[token("loop")]

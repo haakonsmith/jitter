@@ -64,6 +64,11 @@ pub enum Expr {
         condition: Box<Expr>,
         body: Vec<Stmt>,
     },
+    For {
+        place: Place,
+        target: Box<Expr>,
+        body: Vec<Stmt>,
+    },
     FieldAccess {
         reciever: Box<Expr>,
         accessor: String,

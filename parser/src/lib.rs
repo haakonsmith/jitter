@@ -32,6 +32,121 @@ enum RecieverType {
     Index,
 }
 
+/// Builds precedence climbing from an atom parser: unary → postfix → mul/div → add/sub → comparison
+fn prec_climb<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src> + 'tokens>(
+    atom: impl TokenParser<'tokens, 'src, I, Expr> + 'tokens,
+    expr: impl TokenParser<'tokens, 'src, I, Expr> + 'tokens,
+) -> impl TokenParser<'tokens, 'src, I, Expr> {
+    let unary = choice((
+        just(Token::Minus).to(UnaryOperator::Negate),
+        just(Token::Bang).to(UnaryOperator::Invert),
+    ))
+    .repeated()
+    .foldr(atom, |op, rhs| Expr::unary(rhs, op))
+    .boxed();
+
+    let postfix = unary
+        .clone()
+        .foldl(
+            choice((
+                // Method call: .method(args)
+                just(Token::Dot)
+                    .ignore_then(select! { Token::Ident(name) => name.to_owned() })
+                    .then(
+                        expr.clone()
+                            .separated_by(just(Token::Comma))
+                            .allow_trailing()
+                            .collect::<Vec<Expr>>()
+                            .delimited_by(just(Token::LParen), just(Token::RParen)),
+                    )
+                    .map(|(method, args)| (RecieverType::Call, method, Some(args))),
+                // Index access: [expr]
+                expr.clone()
+                    .delimited_by(just(Token::LSquare), just(Token::RSquare))
+                    .map(|expr| (RecieverType::Index, String::new(), Some(vec![expr]))),
+                // Field access: .field
+                just(Token::Dot)
+                    .ignore_then(select! { Token::Ident(name) => name.to_owned() })
+                    .map(|field| (RecieverType::Call, field, None)),
+                // Function call: (args)
+                expr.clone()
+                    .separated_by(just(Token::Comma))
+                    .allow_trailing()
+                    .collect::<Vec<Expr>>()
+                    .delimited_by(just(Token::LParen), just(Token::RParen))
+                    .map(|args| (RecieverType::Call, String::new(), Some(args))),
+            ))
+            .repeated(),
+            |receiver, (ty, name, args_opt)| {
+                if let Some([expr]) = args_opt.as_deref()
+                    && matches!(ty, RecieverType::Index)
+                {
+                    Expr::IndexAccess {
+                        reciever: Box::new(receiver),
+                        expr: Box::new(expr.clone()),
+                    }
+                } else if name.is_empty() {
+                    Expr::Call(Box::new(receiver), args_opt.unwrap())
+                } else if let Some(args) = args_opt {
+                    Expr::MethodCall {
+                        reciever: Box::new(receiver),
+                        method: name,
+                        args,
+                    }
+                } else {
+                    Expr::FieldAccess {
+                        reciever: Box::new(receiver),
+                        accessor: name,
+                    }
+                }
+            },
+        )
+        .boxed();
+
+    let multiply_divide = postfix
+        .clone()
+        .foldl(
+            choice((
+                just(Token::Multiply).to(BinaryOperator::Multiply),
+                just(Token::Divide).to(BinaryOperator::Divide),
+            ))
+            .then(postfix)
+            .repeated(),
+            |lhs, (op, rhs)| Expr::binary(lhs, rhs, op),
+        )
+        .boxed();
+
+    let add_subtract = multiply_divide
+        .clone()
+        .foldl(
+            choice((
+                just(Token::Plus).to(BinaryOperator::Add),
+                just(Token::Minus).to(BinaryOperator::Subtract),
+            ))
+            .then(multiply_divide)
+            .repeated(),
+            |lhs, (op, rhs)| Expr::binary(lhs, rhs, op),
+        )
+        .boxed();
+
+    add_subtract
+        .clone()
+        .foldl(
+            choice((
+                just(Token::LessThan).to(BinaryOperator::LessThan),
+                just(Token::GreaterThan).to(BinaryOperator::GreaterThan),
+                just(Token::LessThanOrEqual).to(BinaryOperator::LessThanOrEqual),
+                just(Token::GreaterThanOrEqual).to(BinaryOperator::GreaterThanOrEqual),
+                just(Token::BoolEquals).to(BinaryOperator::Equals),
+                just(Token::NotEquals).to(BinaryOperator::NotEquals),
+            ))
+            .then(add_subtract)
+            .repeated(),
+            |lhs, (op, rhs)| Expr::binary(lhs, rhs, op),
+        )
+        .boxed()
+}
+
 /// Builds an expression parser that can reference a statement parser for while loop bodies
 fn expr_parser<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src> + 'tokens>(
     stmt: impl TokenParser<'tokens, 'src, I, Stmt> + 'tokens,
@@ -51,144 +166,72 @@ fn expr_parser<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src> + 'tokens>(
             .map(|(name, members)| Expr::StructInit { name, members })
             .boxed();
 
+        let literal = select! {
+            Token::Float(n) => Expr::Float(ast::OrderedFloat(n)),
+            Token::Integer(n) => Expr::Integer(n),
+            Token::Ident(n) => Expr::Ident(n.to_owned()),
+            Token::True => Expr::Bool(true),
+            Token::False => Expr::Bool(false),
+        };
+
         // Atoms: integers, identifiers, parenthesized expressions, etc
         let atom = choice((
             expr.clone()
                 .delimited_by(just(Token::LParen), just(Token::RParen)),
-            choice((
-                struct_init,
-                select! {
-                    Token::Float(n) => Expr::Float(ast::OrderedFloat(n)),
-                    Token::Integer(n) => Expr::Integer(n),
-                    Token::Ident(n) => Expr::Ident(n.to_owned()),
-                    Token::True => Expr::Bool(true),
-                    Token::False => Expr::Bool(false),
-                },
-            )),
+            choice((struct_init, literal.clone())),
         ));
 
-        // Unary negation
-        let unary = choice((
-            just(Token::Minus).to(UnaryOperator::Negate),
-            just(Token::Bang).to(UnaryOperator::Invert),
-        ))
-        .repeated()
-        .foldr(atom, |op, rhs| Expr::unary(rhs, op))
-        .boxed();
+        // Atoms without struct init — used in positions where a block follows
+        // (if/while/for conditions) to avoid ambiguity with `Ident { ... }`
+        let atom_no_struct = choice((
+            expr.clone()
+                .delimited_by(just(Token::LParen), just(Token::RParen)),
+            literal,
+        ));
 
-        // Postfix operations: field access, method calls, and function calls
-        let postfix = unary
-            .clone()
-            .foldl(
-                choice((
-                    // Method call: .method(args)
-                    just(Token::Dot)
-                        .ignore_then(select! { Token::Ident(name) => name.to_owned() })
-                        .then(
-                            expr.clone()
-                                .separated_by(just(Token::Comma))
-                                .allow_trailing()
-                                .collect::<Vec<Expr>>()
-                                .delimited_by(just(Token::LParen), just(Token::RParen)),
-                        )
-                        .map(|(method, args)| (RecieverType::Call, method, Some(args))),
-                    // Index access: [expr]
-                    expr.clone()
-                        .delimited_by(just(Token::LSquare), just(Token::RSquare))
-                        .map(|expr| (RecieverType::Index, String::new(), Some(vec![expr]))),
-                    // Field access: .field
-                    just(Token::Dot)
-                        .ignore_then(select! { Token::Ident(name) => name.to_owned() })
-                        .map(|field| (RecieverType::Call, field, None)),
-                    // Function call: ()
-                    expr.clone()
-                        .separated_by(just(Token::Comma))
-                        .allow_trailing()
-                        .collect::<Vec<Expr>>()
-                        .delimited_by(just(Token::LParen), just(Token::RParen))
-                        .map(|args| (RecieverType::Call, String::new(), Some(args))),
-                ))
-                .repeated(),
-                |receiver, (ty, name, args_opt)| {
-                    if let Some([expr]) = args_opt.as_deref()
-                        && matches!(ty, RecieverType::Index)
-                    {
-                        // Index access
-                        Expr::IndexAccess {
-                            reciever: Box::new(receiver),
-                            expr: Box::new(expr.clone()),
-                        }
-                    } else if name.is_empty() {
-                        // Function call
-                        Expr::Call(Box::new(receiver), args_opt.unwrap())
-                    } else if let Some(args) = args_opt {
-                        // Method call
-                        Expr::MethodCall {
-                            reciever: Box::new(receiver),
-                            method: name,
-                            args,
-                        }
-                    } else {
-                        // Field access
-                        Expr::FieldAccess {
-                            reciever: Box::new(receiver),
-                            accessor: name,
-                        }
-                    }
-                },
-            )
-            .boxed();
+        let comparision = prec_climb(atom, expr.clone());
 
-        // Binary operators with precedence
-        let multiply_divide = postfix
-            .clone()
-            .foldl(
-                choice((
-                    just(Token::Multiply).to(BinaryOperator::Multiply),
-                    just(Token::Divide).to(BinaryOperator::Divide),
-                ))
-                .then(postfix)
-                .repeated(),
-                |lhs, (op, rhs)| Expr::binary(lhs, rhs, op),
-            )
-            .boxed();
-
-        let add_subtract = multiply_divide
-            .clone()
-            .foldl(
-                choice((
-                    just(Token::Plus).to(BinaryOperator::Add),
-                    just(Token::Minus).to(BinaryOperator::Subtract),
-                ))
-                .then(multiply_divide)
-                .repeated(),
-                |lhs, (op, rhs)| Expr::binary(lhs, rhs, op),
-            )
-            .boxed();
-
-        let comparision = add_subtract
-            .clone()
-            .foldl(
-                choice((
-                    just(Token::LessThan).to(BinaryOperator::LessThan),
-                    just(Token::GreaterThan).to(BinaryOperator::GreaterThan),
-                    just(Token::LessThanOrEqual).to(BinaryOperator::LessThanOrEqual),
-                    just(Token::GreaterThanOrEqual).to(BinaryOperator::GreaterThanOrEqual),
-                    just(Token::BoolEquals).to(BinaryOperator::Equals),
-                    just(Token::NotEquals).to(BinaryOperator::NotEquals),
-                ))
-                .then(add_subtract)
-                .repeated(),
-                |lhs, (op, rhs)| Expr::binary(lhs, rhs, op),
-            )
-            .boxed();
+        // Without struct init — for if/while/for conditions to avoid `ident { }` ambiguity
+        let no_struct_comparision = prec_climb(atom_no_struct, expr.clone());
 
         let block = block_body(stmt.clone(), expr.clone())
             .delimited_by(just(Token::LCurly), just(Token::RCurly));
 
+        let place = expr
+            .clone()
+            .try_map(|e, span| match e {
+                Expr::Ident(name) => Ok(Place::Ident(name)),
+                Expr::IndexAccess { reciever, expr } => Ok(Place::Index {
+                    receiver: reciever,
+                    index: expr,
+                }),
+                Expr::FieldAccess { reciever, accessor } => Ok(Place::Field {
+                    receiver: reciever,
+                    field: accessor,
+                }),
+                _ => Err(Rich::custom(
+                    span,
+                    "expected assignable place (identifier or field access)",
+                )),
+            })
+            .boxed();
+
+        // For loops
+        let for_loop = just(Token::For)
+            .ignore_then(place.clone())
+            .then_ignore(just(Token::In))
+            .then(no_struct_comparision.clone())
+            .then(block.clone())
+            .map(|((place, target), body)| Expr::For {
+                place,
+                target: Box::new(target),
+                body,
+            })
+            .boxed();
+
         // While loops
         let while_loop = just(Token::While)
-            .ignore_then(comparision.clone())
+            .ignore_then(no_struct_comparision.clone())
             .then(block.clone())
             .map(|(condition, body)| Expr::While {
                 condition: Box::new(condition),
@@ -204,7 +247,7 @@ fn expr_parser<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src> + 'tokens>(
 
         // loops
         let if_expr = just(Token::If)
-            .ignore_then(comparision.clone())
+            .ignore_then(no_struct_comparision.clone())
             .then(block.clone())
             .then(just(Token::Else).ignore_then(block.clone()).or_not())
             .map(|((condition, then_branch), else_branch)| Expr::If {
@@ -217,6 +260,7 @@ fn expr_parser<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src> + 'tokens>(
         choice((
             if_expr,
             while_loop,
+            for_loop,
             loop_expr,
             block.map(Expr::Block),
             comparision,
@@ -908,6 +952,11 @@ mod tests {
     fn test_array_index() {
         insta::assert_yaml_snapshot!(test_parse!("arr[0];"));
         insta::assert_yaml_snapshot!(test_parse!("arr[0] = 1;"));
+    }
+
+    #[test]
+    fn test_for_loop() {
+        insta::assert_yaml_snapshot!(test_parse!("for x in arr {  }"));
     }
 
     // #[test]
