@@ -84,6 +84,7 @@ pub enum ExprValue {
     Unit,
     Float(f64),
     Integer(isize),
+    String(String),
     Bool(bool),
     Function(Rc<FunctionInner>),
     Object(Rc<ObjectData>),
@@ -118,6 +119,13 @@ impl ExprValue {
         }
     }
 
+    pub fn as_str(&self) -> Result<&str, WalkingError> {
+        match self {
+            ExprValue::String(s) => Ok(s.as_str()),
+            _ => Err(WalkingError::InvalidDataType("String".to_string())),
+        }
+    }
+
     /// Extract an object or return an error
     pub fn as_object(&self) -> Result<&Rc<ObjectData>, WalkingError> {
         match self {
@@ -131,6 +139,7 @@ impl std::fmt::Display for ExprValue {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             ExprValue::Unit => write!(f, "()"),
+            ExprValue::String(s) => write!(f, "\"{s}\""),
             ExprValue::Integer(n) => write!(f, "{n}"),
             ExprValue::Bool(n) => write!(f, "{n}"),
             ExprValue::Float(x) => write!(f, "{x}"),
@@ -271,6 +280,19 @@ impl Interpreter {
         );
 
         self.declare_label(
+            "has",
+            ExprValue::native_func(Rc::new(|args| {
+                if let Some(ExprValue::Object(obj)) = args.first()
+                    && args.len() >= 2
+                {
+                    ExprValue::Bool(obj.members.contains_key(&args[1].to_string()))
+                } else {
+                    ExprValue::Unit
+                }
+            })),
+        );
+
+        self.declare_label(
             "keys",
             ExprValue::native_func(Rc::new(|args| {
                 if let Some(ExprValue::Object(obj)) = args.first() {
@@ -280,7 +302,7 @@ impl Interpreter {
                             .members
                             .keys()
                             .enumerate()
-                            .map(|(i, k)| (i.to_string(), ExprValue::Integer(i as _)))
+                            .map(|(i, k)| (i.to_string(), ExprValue::String(k.clone())))
                             .collect(),
                     }))
                 } else {
@@ -348,7 +370,7 @@ impl Interpreter {
     }
 
     fn push_stack_frame(&mut self, symbol: Symbol) {
-        if self.stack_frames.len() > 100 {
+        if self.stack_frames.len() > 1000 {
             println!("{:?}", self.stack_frames);
             panic!("Stack overflow!")
         }
@@ -419,6 +441,17 @@ impl Interpreter {
         })
     }
 
+    pub fn lookup_mut(&mut self, symbol: Symbol) -> Option<&mut ExprValue> {
+        self.stack_frames.iter_mut().rev().find_map(|frame| {
+            frame
+                .variables
+                .iter_mut()
+                .rev()
+                .find(|var| var.symbol == symbol)
+                .map(|var| &mut var.value)
+        })
+    }
+
     pub fn lookup_label(&self, label: impl AsRef<str>) -> Result<&ExprValue, WalkingError> {
         self.interner
             .get(label.as_ref())
@@ -458,26 +491,13 @@ impl Interpreter {
     }
 
     pub fn assign(&mut self, symbol: Symbol, value: ExprValue) -> Result<(), WalkingError> {
-        let var = self
-            .stack_frames
-            .last_mut()
-            .and_then(|e| {
-                e.variables
-                    .iter_mut()
-                    .rev()
-                    .find(|var| var.symbol == symbol)
-            })
-            .ok_or_else(|| {
-                self.interner
-                    .resolve(symbol)
-                    .map(|s| s.to_string())
-                    .map(WalkingError::MissingVariable)
-                    .unwrap_or_else(|| WalkingError::MissingSymbol(symbol))
-            })?;
-
-        var.value = value;
-
-        Ok(())
+        self.lookup_mut(symbol).map(|v| *v = value).ok_or_else(|| {
+            self.interner
+                .resolve(symbol)
+                .map(|s| s.to_string())
+                .map(WalkingError::MissingVariable)
+                .unwrap_or_else(|| WalkingError::MissingSymbol(symbol))
+        })
     }
 
     pub fn assign_label(

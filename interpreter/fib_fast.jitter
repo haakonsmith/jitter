@@ -1,0 +1,15 @@
+let cache = Cache {};
+
+fn fib(n) {
+    if has(cache, n) {
+        return cache[n];
+    }
+
+    if n == 0 { return 0; }
+    if n == 1 { return 1; }
+
+    cache[n] = fib(n - 1) + fib(n - 2);
+    cache[n]
+}
+
+print(fib(50))

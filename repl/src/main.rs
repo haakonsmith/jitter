@@ -63,11 +63,11 @@ fn run_interactive(interpreter: &mut Interpreter) -> color_eyre::Result<()> {
         let line = match rl.readline(">> ") {
             Ok(line) => line,
             Err(ReadlineError::Interrupted) => {
-                println!("CTRL-C");
+                println!("Goodbye!");
                 break;
             }
             Err(ReadlineError::Eof) => {
-                println!("CTRL-D");
+                println!("Goodbye!");
                 break;
             }
             Err(e) => {
