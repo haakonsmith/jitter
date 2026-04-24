@@ -4,7 +4,7 @@ use std::{
     rc::Rc,
 };
 
-use ast::{BinaryOperator, Expr, MemberDefinition, Place, Stmt, UnaryOperator};
+use ast::{BinaryOperator, Expr, MemberDefinition, Place, Stmt, SumMember, UnaryOperator};
 use enumset::EnumSet;
 
 #[cfg(feature = "serde")]
@@ -96,6 +96,14 @@ pub enum FunctionInner {
 pub struct ObjectData {
     pub name: String,
     pub members: BTreeMap<String, ExprValue>,
+}
+
+impl ObjectData {
+    pub fn get(&self, key: &str) -> Result<&ExprValue, WalkingError> {
+        self.members
+            .get(key)
+            .ok_or(WalkingError::MissingField(key.to_string()))
+    }
 }
 
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -210,6 +218,12 @@ pub struct StackFrame {
     pub variables: Vec<StackVariable>,
 }
 
+#[derive(Debug, Clone)]
+pub enum StaticSymbol {
+    Struct(Vec<MemberDefinition>),
+    Sum(Vec<SumMember>),
+}
+
 #[derive(Default)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct Interpreter {
@@ -217,7 +231,7 @@ pub struct Interpreter {
     interner: StringInterner<DefaultBackend>,
     pub stack_frames: Vec<StackFrame>,
     #[serde(skip)]
-    pub struct_table: HashMap<String, Vec<MemberDefinition>>,
+    pub symbol_table: HashMap<Symbol, StaticSymbol>,
     pub scope_depth: usize,
     pub control_flow_flags: EnumSet<ControlFlowFlags>,
 }
@@ -236,7 +250,7 @@ impl fmt::Debug for Interpreter {
             scope_depth,
             control_flow_flags,
             stack_frames,
-            struct_table: _,
+            symbol_table: _,
             interner: _,
         } = self;
 
@@ -358,7 +372,7 @@ impl Interpreter {
 
     fn exec_func(
         &mut self,
-        symbol: Symbol,
+        symbol: impl IntoSymbol,
         args: Vec<ExprValue>,
         function: &FunctionInner,
     ) -> Result<ExprValue, WalkingError> {
@@ -375,6 +389,7 @@ impl Interpreter {
                     ));
                 }
 
+                let symbol = symbol.into_symbol(&mut self.interner);
                 let res = self.in_stack_frame(symbol, |this| {
                     for (arg, label) in args.into_iter().zip(arg_symbols.iter()) {
                         this.declare(*label, arg);
@@ -768,12 +783,15 @@ impl Interpreter {
                 method,
                 args,
             } => {
-                let mut evaled_args = Vec::with_capacity(args.len());
+                let mut evaled_args = Vec::with_capacity(args.len() + 1);
+
+                let receiver_val = self.eval(reciever)?;
+                evaled_args.push(receiver_val.clone());
+
                 for arg in args {
                     evaled_args.push(self.eval(arg)?);
                 }
 
-                let receiver_val = self.eval(reciever)?;
                 let obj_data = receiver_val.as_object()?;
 
                 let member = obj_data
@@ -786,7 +804,30 @@ impl Interpreter {
                 let symbol = self.intern(method);
                 self.exec_func(symbol, evaled_args, func)
             }
-            _ => todo!(),
+            E::For {
+                place,
+                target,
+                body,
+            } => {
+                let target = self.eval(target)?;
+                let target = target.as_object()?;
+                let next = target.get("next")?.as_function()?;
+                loop {
+                    let val = self.exec_func("next", vec![], next)?;
+                    let val = val.as_object()?;
+                    if val.name == "None" {
+                        break Ok(ExprValue::Unit);
+                    } else if val.name == "Some" {
+                        self.assign_place(place, val.get("item")?.clone(), true)?;
+                        self.interpret(body)?;
+                    } else {
+                        return Err(WalkingError::InvalidDataType(format!(
+                            "{} is not a valid Option",
+                            val.name
+                        )));
+                    }
+                }
+            }
         }
     }
 
@@ -834,7 +875,14 @@ impl Interpreter {
                     return self.eval(expr);
                 }
                 Stmt::StructDefinition { name, members } => {
-                    self.struct_table.insert(name.clone(), members.clone());
+                    let symbol = self.intern(name);
+                    self.symbol_table
+                        .insert(symbol, StaticSymbol::Struct(members.clone()));
+                }
+                Stmt::SumDefinition { name, members } => {
+                    let symbol = self.intern(name);
+                    self.symbol_table
+                        .insert(symbol, StaticSymbol::Sum(members.clone()));
                 }
             };
         }

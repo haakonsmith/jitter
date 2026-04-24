@@ -150,10 +150,21 @@ impl FunctionArg {
 
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub struct SumMember {
+    pub name: String,
+    pub members: Vec<MemberDefinition>,
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum Stmt {
     Expr(Expr),
     Break {
         binding: Option<Expr>,
+    },
+    SumDefinition {
+        name: String,
+        members: Vec<SumMember>,
     },
     Return(Expr),
     FunctionDefinition {

@@ -8,3 +8,13 @@ itertools = "0.14.0"
 logos = "0.16.1"
 thiserror = "2.0.18"
 utf8-chars = "3.0.6"
+
+[dev-dependencies]
+macro_rules_attribute = "0.2.2"
+proptest = "1.11.0"
+
+criterion = { version = "0.8.2", features = ["html_reports"] }
+
+[[bench]]
+name = "tokenise"
+harness = false

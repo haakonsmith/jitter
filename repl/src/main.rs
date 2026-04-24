@@ -77,9 +77,12 @@ fn run_interactive(interpreter: &mut Interpreter) -> color_eyre::Result<()> {
         if let Some(cmd) = line.strip_prefix(":") {
             match cmd {
                 "quit" | "exit" => break,
+                "symbols" | "s" => {
+                    println!("{:?}", interpreter.symbol_table);
+                    continue;
+                }
                 "list" | "l" => {
                     println!("{}", interpreter.stack_formatter());
-
                     continue;
                 }
                 // "r" | "reload" => break,

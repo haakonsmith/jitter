@@ -46,22 +46,6 @@ fn main() {
 
 main()";
 
-fn bench_tokenise(c: &mut Criterion) {
-    let mut group = c.benchmark_group("tokenise");
-
-    for (name, input) in [
-        ("simple", SIMPLE),
-        ("arithmetic", ARITHMETIC),
-        ("functions", FUNCTIONS),
-        ("complex", COMPLEX),
-    ] {
-        group.throughput(Throughput::Bytes(input.len() as u64));
-        group.bench_function(name, |b| b.iter(|| tokenise(black_box(input)).unwrap()));
-    }
-
-    group.finish();
-}
-
 fn bench_parse(c: &mut Criterion) {
     let mut group = c.benchmark_group("parse");
 
@@ -73,12 +57,16 @@ fn bench_parse(c: &mut Criterion) {
     ] {
         group.throughput(Throughput::Bytes(input.len() as u64));
         group.bench_function(name, |b| {
-            b.iter_batched(|| tokenise(input).unwrap(), parse, BatchSize::SmallInput)
+            b.iter_batched(
+                || tokenise(black_box(input)).unwrap(),
+                parse,
+                BatchSize::SmallInput,
+            )
         });
     }
 
     group.finish();
 }
 
-criterion_group!(benches, bench_tokenise, bench_parse);
+criterion_group!(benches, bench_parse);
 criterion_main!(benches);

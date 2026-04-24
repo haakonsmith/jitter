@@ -1,0 +1,13 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"sum Option = None | Some { item: Value }\")"
+---
+- SumDefinition:
+    name: Option
+    members:
+      - name: None
+        members: []
+      - name: Some
+        members:
+          - name: item
+            type: Value

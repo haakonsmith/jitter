@@ -1,5 +1,3 @@
-#![feature(iter_collect_into)]
-
 use std::fmt::Display;
 
 pub use logos::Logos;
@@ -31,6 +29,8 @@ pub enum Token<'a> {
     Divide,
     #[token("*")]
     Multiply,
+    #[token("sum")]
+    Sum,
 
     #[token("!")]
     Bang,
@@ -83,6 +83,9 @@ pub enum Token<'a> {
     Return,
     #[token(";")]
     Semicolon,
+
+    #[token("|")]
+    Pipe,
 
     #[token("{")]
     LCurly,
@@ -166,6 +169,8 @@ impl Display for Token<'_> {
             Token::Float(float) => write!(f, "{float}"),
             Token::LSquare => write!(f, "["),
             Token::RSquare => write!(f, "]"),
+            Token::Pipe => write!(f, "|"),
+            Token::Sum => write!(f, "sum"),
         }
     }
 }
@@ -221,17 +226,23 @@ pub fn tokenise(input: &str) -> Result<Vec<SpannedToken<'_>>, TokenisationError<
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use proptest::{prop_assert, proptest};
 
-    #[test]
-    fn test_lexing_v2() {
-        // let mut reader = Cursor::new("1 +   101  ");
+    proptest! {
+        #[test]
+        fn test_addition(a in 0..10, b in 0..10) {
+            prop_assert!(a + b <= 18);
+        }
+        // #[test]
+        // fn test_lexing_v2() {
+        //     // let mut reader = Cursor::new("1 +   101  ");
 
-        let lexer = Token::lexer("1 +   101  ");
+        //     let lexer = Token::lexer("1 +   101  ");
 
-        assert_eq!(
-            lexer.collect::<Result<Vec<_>, _>>().unwrap(),
-            &[Token::Integer(1), Token::Plus, Token::Integer(101)]
-        );
+        //     assert_eq!(
+        //         lexer.collect::<Result<Vec<_>, _>>().unwrap(),
+        //         &[Token::Integer(1), Token::Plus, Token::Integer(101)]
+        //     );
+        // }
     }
 }

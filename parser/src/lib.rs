@@ -178,7 +178,7 @@ fn expr_parser<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src> + 'tokens>(
         let atom = choice((
             expr.clone()
                 .delimited_by(just(Token::LParen), just(Token::RParen)),
-            choice((struct_init, literal.clone())),
+            choice((struct_init, literal)),
         ));
 
         // Atoms without struct init — used in positions where a block follows
@@ -397,6 +397,37 @@ fn stmt_parser<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src> + 'tokens>(
         .map(|(name, members)| Stmt::StructDefinition { name, members })
         .boxed();
 
+    let sum_variant = select! { Token::Ident(id) => id.to_owned() }
+        .then(
+            select! { Token::Ident(id) => id.to_owned() }
+                .then_ignore(just(Token::Colon))
+                .then(select! { Token::Ident(id) => id.to_owned() })
+                .map(|(label, r#type)| MemberDefinition {
+                    name: label.to_owned(),
+                    r#type,
+                })
+                .separated_by(just(Token::Comma))
+                .collect()
+                .delimited_by(just(Token::LCurly), just(Token::RCurly))
+                .or_not(),
+        )
+        .map(|(name, members)| SumMember {
+            name,
+            members: members.unwrap_or_default(),
+        });
+
+    let sum_stmt = just(Token::Sum)
+        .ignore_then(select! { Token::Ident(id) => id.to_owned() })
+        .then_ignore(just(Token::Equals))
+        .then(
+            sum_variant
+                .separated_by(just(Token::Pipe))
+                .allow_leading()
+                .collect(),
+        )
+        .map(|(name, members)| Stmt::SumDefinition { name, members })
+        .boxed();
+
     let break_stmt = just(Token::Break)
         .ignore_then(expr.clone().or_not())
         .map(|binding| Stmt::Break { binding })
@@ -412,6 +443,7 @@ fn stmt_parser<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src> + 'tokens>(
 
     choice((
         return_stmt,
+        sum_stmt,
         function,
         struct_stmt,
         binding,
@@ -957,6 +989,11 @@ mod tests {
     #[test]
     fn test_for_loop() {
         insta::assert_yaml_snapshot!(test_parse!("for x in arr {  }"));
+    }
+
+    #[test]
+    fn test_sum_type() {
+        insta::assert_yaml_snapshot!(test_parse!("sum Option = None | Some { item: Value }"));
     }
 
     // #[test]

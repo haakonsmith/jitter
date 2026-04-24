@@ -1,11 +1,23 @@
-fn fib(n) {
-    if n == 0 { return 0; }
-    if n == 1 { return 1; }
+sum Option = None | Some { item: _ };
 
-    fib(n - 1) + fib(n - 2)
+fn next(self) {
+    if self.index > length(self.arr) {
+        return None {};
+    }
+
+    Some { item: self.arr[self.keys[self.index]] }
 }
 
-let arr = Struct { _0: 1 };
+fn iter(arr) {
+    let iterator = Iterator {
+        keys: keys(arr),
+        arr: arr,
+        index: 0,
+        next: next,
+    };
+
+    iterator
+}
 
 fn new_array(n) {
     let i = 0;
@@ -19,6 +31,4 @@ fn new_array(n) {
     arr
 }
 
-let Std = Std {
-    array: new_array,
-}
+print(iter(new_array(1)).next());
