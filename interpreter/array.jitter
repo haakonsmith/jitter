@@ -8,9 +8,12 @@ fn next(self) {
     let pre = self.index;
 
     self.index += 1;
-    print(self.index);
 
-    Some { item: self.arr[self.keys[self.index]] }
+    if has(self.keys, self.index) {
+        Some { item: self.arr[self.keys[self.index]] }
+    } else {
+        None {}
+    }
 }
 
 fn iter(arr) {

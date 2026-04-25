@@ -1,4 +1,5 @@
 use std::{
+    cell::RefCell,
     collections::HashMap,
     fmt,
     hash::{Hash, Hasher},
@@ -126,7 +127,9 @@ pub enum FunctionInner {
     },
 }
 
-/// Object data - wrapped in Rc when stored in ExprValue
+/// Shared, mutable object state. Stored as `Rc<RefCell<ObjectData>>` inside `ExprValue::Object`
+/// so that bindings, function arguments, and captured fields all see writes performed through any
+/// alias — this is what gives the language reference semantics for objects (Python/JS/Lua-style).
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct ObjectData {
@@ -142,7 +145,9 @@ impl ObjectData {
     }
 }
 
-#[derive(Debug, Default, Clone, PartialEq, derive_more::From)]
+pub type ObjectRef = Rc<RefCell<ObjectData>>;
+
+#[derive(Debug, Default, Clone, derive_more::From)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum ExprValue {
     #[default]
@@ -152,7 +157,27 @@ pub enum ExprValue {
     String(String),
     Bool(bool),
     Function(Rc<FunctionInner>),
-    Object(Rc<ObjectData>),
+    Object(ObjectRef),
+}
+
+// Pointer identity for Object/Function (and content equality for primitives) keeps the
+// Hash/PartialEq pair consistent — required for using ExprValue as a HashMap key. Two object
+// references are equal iff they point to the same allocation; cloning an `ExprValue::Object`
+// just bumps the refcount and yields an equal value.
+impl PartialEq for ExprValue {
+    fn eq(&self, other: &Self) -> bool {
+        use ExprValue::*;
+        match (self, other) {
+            (Unit, Unit) => true,
+            (Float(a), Float(b)) => a == b,
+            (Integer(a), Integer(b)) => a == b,
+            (String(a), String(b)) => a == b,
+            (Bool(a), Bool(b)) => a == b,
+            (Function(a), Function(b)) => Rc::ptr_eq(a, b),
+            (Object(a), Object(b)) => Rc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
 }
 
 impl Eq for ExprValue {}
@@ -182,7 +207,7 @@ impl ExprValue {
     }
 
     pub fn object(name: String, members: HashMap<ExprValue, ExprValue>) -> ExprValue {
-        ExprValue::Object(Rc::new(ObjectData { name, members }))
+        ExprValue::Object(Rc::new(RefCell::new(ObjectData { name, members })))
     }
 
     /// Extract a boolean value or return an error
@@ -208,8 +233,8 @@ impl ExprValue {
         }
     }
 
-    /// Extract an object or return an error
-    pub fn as_object(&self) -> Result<&Rc<ObjectData>, WalkingError> {
+    /// Extract an object handle or return an error.
+    pub fn as_object(&self) -> Result<&ObjectRef, WalkingError> {
         match self {
             ExprValue::Object(obj) => Ok(obj),
             _ => Err(WalkingError::InvalidDataType("Object".to_string())),
@@ -226,6 +251,7 @@ impl std::fmt::Display for ExprValue {
             ExprValue::Bool(n) => write!(f, "{n}"),
             ExprValue::Float(x) => write!(f, "{x}"),
             ExprValue::Object(obj) => {
+                let obj = obj.borrow();
                 write!(f, "{}: {{ ", obj.name)?;
                 let mut members = obj.members.iter().peekable();
                 while let Some((key, value)) = members.next() {
@@ -360,7 +386,7 @@ impl Interpreter {
             "length",
             ExprValue::native_func(Rc::new(|args| {
                 if let Some(ExprValue::Object(obj)) = args.first() {
-                    ExprValue::Integer(obj.members.len() as _)
+                    ExprValue::Integer(obj.borrow().members.len() as _)
                 } else {
                     ExprValue::Unit
                 }
@@ -373,7 +399,7 @@ impl Interpreter {
                 if let Some(ExprValue::Object(obj)) = args.first()
                     && args.len() >= 2
                 {
-                    ExprValue::Bool(obj.members.contains_key(&args[1]))
+                    ExprValue::Bool(obj.borrow().members.contains_key(&args[1]))
                 } else {
                     ExprValue::Unit
                 }
@@ -384,15 +410,14 @@ impl Interpreter {
             "keys",
             ExprValue::native_func(Rc::new(|args| {
                 if let Some(ExprValue::Object(obj)) = args.first() {
-                    ExprValue::Object(Rc::new(ObjectData {
-                        name: "keys".to_string(),
-                        members: obj
-                            .members
-                            .keys()
-                            .enumerate()
-                            .map(|(i, k)| (ExprValue::Integer(i as _), k.clone()))
-                            .collect(),
-                    }))
+                    let members = obj
+                        .borrow()
+                        .members
+                        .keys()
+                        .enumerate()
+                        .map(|(i, k)| (ExprValue::Integer(i as _), k.clone()))
+                        .collect();
+                    ExprValue::object("keys".to_string(), members)
                 } else {
                     ExprValue::Unit
                 }
@@ -403,15 +428,14 @@ impl Interpreter {
             "values",
             ExprValue::native_func(Rc::new(|args| {
                 if let Some(ExprValue::Object(obj)) = args.first() {
-                    ExprValue::Object(Rc::new(ObjectData {
-                        name: "values".to_string(),
-                        members: obj
-                            .members
-                            .values()
-                            .enumerate()
-                            .map(|(i, v)| (ExprValue::Integer(i as _), v.clone()))
-                            .collect(),
-                    }))
+                    let members = obj
+                        .borrow()
+                        .members
+                        .values()
+                        .enumerate()
+                        .map(|(i, v)| (ExprValue::Integer(i as _), v.clone()))
+                        .collect();
+                    ExprValue::object("values".to_string(), members)
                 } else {
                     ExprValue::Unit
                 }
@@ -608,29 +632,6 @@ impl Interpreter {
         self.interner.get_or_intern(s)
     }
 
-    /// Assign back to the expression that produced an object
-    fn assign_back(
-        &mut self,
-        receiver: &Spanned<Expr>,
-        new_obj: ExprValue,
-    ) -> Result<(), RuntimeError> {
-        match &receiver.node {
-            Expr::Ident(name) => self.assign(name, new_obj).map_err(Into::into),
-            Expr::FieldAccess { reciever, accessor } => self.assign_place(
-                &Place::Field {
-                    receiver: reciever.clone(),
-                    field: accessor.clone(),
-                },
-                new_obj,
-                false,
-            ),
-            _ => Err(
-                WalkingError::InvalidDataType("Cannot assign to this expression".to_string())
-                    .into(),
-            ),
-        }
-    }
-
     #[inline]
     fn anonymous_symbol(&mut self) -> Symbol {
         self.interner.get_or_intern_static("<anonymous>")
@@ -639,6 +640,10 @@ impl Interpreter {
     /// Write a value to a place.
     /// If `declaring` is true, creates new bindings (like `let`).
     /// If `declaring` is false, mutates existing locations.
+    ///
+    /// Field/Index writes mutate the receiver's `RefCell` in place — every alias of the
+    /// underlying `ObjectRef` sees the change, so the iterator pattern in `array.jitter`
+    /// (where `next(self)` mutates `self.index`) actually persists across calls.
     pub fn assign_place(
         &mut self,
         place: &Place,
@@ -663,13 +668,11 @@ impl Interpreter {
                     .into());
                 }
                 let obj = self.eval(receiver.as_ref())?;
-                let obj_data = obj.as_object()?;
-
-                let mut new_members = obj_data.members.clone();
-                new_members.insert(ExprValue::String(field.clone()), value);
-
-                let new_obj = ExprValue::object(obj_data.name.clone(), new_members);
-                self.assign_back(receiver.as_ref(), new_obj)
+                obj.as_object()?
+                    .borrow_mut()
+                    .members
+                    .insert(ExprValue::String(field.clone()), value);
+                Ok(())
             }
             Place::Index { receiver, index } => {
                 if declaring {
@@ -679,17 +682,9 @@ impl Interpreter {
                     .into());
                 }
                 let obj = self.eval(receiver.as_ref())?;
-                let obj_data = obj.as_object()?;
-
-                let mut new_members = obj_data.members.clone();
-                let key = match self.eval(index.as_ref())? {
-                    ExprValue::Integer(x) => x.to_string(),
-                    x => return Err(WalkingError::InvalidDataType(x.to_string()).into()),
-                };
-                new_members.insert(ExprValue::String(key), value);
-
-                let new_obj = ExprValue::object(obj_data.name.clone(), new_members);
-                self.assign_back(receiver.as_ref(), new_obj)
+                let key = self.eval(index.as_ref())?;
+                obj.as_object()?.borrow_mut().members.insert(key, value);
+                Ok(())
             }
             Place::Tuple(_) => Err(WalkingError::InvalidDataType(
                 "Tuple destructuring not yet supported".to_string(),
@@ -727,9 +722,9 @@ impl Interpreter {
                 let receiver_val = self.eval(reciever.as_ref())?;
 
                 if let EV::Object(obj) = receiver_val
-                    && let Some(val) = obj.members.get(&val)
+                    && let Some(val) = obj.borrow().members.get(&val).cloned()
                 {
-                    return Ok(val.clone());
+                    return Ok(val);
                 }
                 Err(WalkingError::MissingField(val.to_string()).into())
             }
@@ -840,10 +835,11 @@ impl Interpreter {
             E::FieldAccess { reciever, accessor } => {
                 let obj = self.eval(reciever.as_ref())?;
                 let obj_data = obj.as_object()?;
-
+                let key = ExprValue::String(accessor.clone());
                 obj_data
+                    .borrow()
                     .members
-                    .get(&accessor.clone().into())
+                    .get(&key)
                     .cloned()
                     .ok_or_else(|| WalkingError::MissingField(accessor.clone()).into())
             }
@@ -862,41 +858,58 @@ impl Interpreter {
                 }
 
                 let obj_data = receiver_val.as_object()?;
-
-                let member = obj_data
+                // Clone the function out of the borrow so we can release it before exec_func,
+                // which may itself reborrow the same object via assign_place.
+                let func_value = obj_data
+                    .borrow()
                     .members
-                    .get(&method.clone().into())
+                    .get(&ExprValue::String(method.clone()))
+                    .cloned()
                     .ok_or_else(|| WalkingError::MissingField(method.clone()))?;
-
-                let func = member.as_function()?;
+                let func = func_value.as_function()?.clone();
 
                 let symbol = self.intern(method);
-                self.exec_func(symbol, evaled_args, func)
+                self.exec_func(symbol, evaled_args, &func)
             }
             E::For {
                 place,
                 target,
                 body,
             } => {
-                let target = self.eval(target.as_ref())?;
-                let target = target.as_object()?;
-                let next = target.get(&"next".to_owned().into())?.as_function()?;
+                let target_val = self.eval(target.as_ref())?;
+                let iter_obj = target_val.as_object()?.clone();
+                // Pull the `next` function out before the loop so we don't reborrow each turn,
+                // and pass the iterator object as `self` so `next(self)` can mutate `self.index`.
+                let next_value = iter_obj
+                    .borrow()
+                    .members
+                    .get(&ExprValue::String("next".to_string()))
+                    .cloned()
+                    .ok_or(WalkingError::MissingField("next".to_string()))?;
+                let next_func = next_value.as_function()?.clone();
                 loop {
-                    let val = self.exec_func("next", vec![], next)?;
-                    let val = val.as_object()?;
-                    if val.name == "None" {
+                    let val =
+                        self.exec_func("next", vec![ExprValue::Object(iter_obj.clone())], &next_func)?;
+                    let val = val.as_object()?.clone();
+                    let (variant_name, item) = {
+                        let val_borrow = val.borrow();
+                        let item = val_borrow
+                            .members
+                            .get(&ExprValue::String("item".to_string()))
+                            .cloned();
+                        (val_borrow.name.clone(), item)
+                    };
+                    if variant_name == "None" {
                         break Ok(ExprValue::Unit);
-                    } else if val.name == "Some" {
-                        self.assign_place(
-                            &place.node,
-                            val.get(&"item".to_owned().into())?.clone(),
-                            true,
-                        )?;
+                    } else if variant_name == "Some" {
+                        let item = item.ok_or_else(|| {
+                            WalkingError::MissingField("item".to_string())
+                        })?;
+                        self.assign_place(&place.node, item, true)?;
                         self.interpret(body)?;
                     } else {
                         return Err(WalkingError::InvalidDataType(format!(
-                            "{} is not a valid Option",
-                            val.name
+                            "{variant_name} is not a valid Option",
                         ))
                         .into());
                     }

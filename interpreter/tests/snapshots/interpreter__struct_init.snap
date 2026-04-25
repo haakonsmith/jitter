@@ -5,6 +5,6 @@ expression: res
 Ok(Object(ObjectData(
   name: "MyStruct",
   members: {
-    "x": Integer(1),
+    String("x"): Integer(1),
   },
 )))
