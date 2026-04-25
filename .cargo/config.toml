@@ -1,0 +1,2 @@
+[alias]
+repl = "run -p repl -q --"

@@ -1,6 +1,7 @@
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::HashMap,
     fmt,
+    hash::{Hash, Hasher},
     rc::Rc,
 };
 
@@ -130,18 +131,18 @@ pub enum FunctionInner {
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct ObjectData {
     pub name: String,
-    pub members: BTreeMap<String, ExprValue>,
+    pub members: HashMap<ExprValue, ExprValue>,
 }
 
 impl ObjectData {
-    pub fn get(&self, key: &str) -> Result<&ExprValue, WalkingError> {
+    pub fn get(&self, key: &ExprValue) -> Result<&ExprValue, WalkingError> {
         self.members
             .get(key)
             .ok_or(WalkingError::MissingField(key.to_string()))
     }
 }
 
-#[derive(Debug, Default, Clone, PartialEq)]
+#[derive(Debug, Default, Clone, PartialEq, derive_more::From)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum ExprValue {
     #[default]
@@ -154,6 +155,23 @@ pub enum ExprValue {
     Object(Rc<ObjectData>),
 }
 
+impl Eq for ExprValue {}
+
+impl Hash for ExprValue {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        std::mem::discriminant(self).hash(state);
+        match self {
+            ExprValue::Unit => {}
+            ExprValue::Float(f) => f.to_bits().hash(state),
+            ExprValue::Integer(i) => i.hash(state),
+            ExprValue::String(s) => s.hash(state),
+            ExprValue::Bool(b) => b.hash(state),
+            ExprValue::Function(f) => Rc::as_ptr(f).hash(state),
+            ExprValue::Object(o) => Rc::as_ptr(o).hash(state),
+        }
+    }
+}
+
 impl ExprValue {
     pub fn native_func(func: Rc<dyn Fn(Vec<ExprValue>) -> ExprValue>) -> ExprValue {
         ExprValue::Function(Rc::new(FunctionInner::NativeFunction(NativeFunction(func))))
@@ -163,7 +181,7 @@ impl ExprValue {
         ExprValue::Function(Rc::new(FunctionInner::InterpFunction { args, body }))
     }
 
-    pub fn object(name: String, members: BTreeMap<String, ExprValue>) -> ExprValue {
+    pub fn object(name: String, members: HashMap<ExprValue, ExprValue>) -> ExprValue {
         ExprValue::Object(Rc::new(ObjectData { name, members }))
     }
 
@@ -355,7 +373,7 @@ impl Interpreter {
                 if let Some(ExprValue::Object(obj)) = args.first()
                     && args.len() >= 2
                 {
-                    ExprValue::Bool(obj.members.contains_key(&args[1].to_string()))
+                    ExprValue::Bool(obj.members.contains_key(&args[1]))
                 } else {
                     ExprValue::Unit
                 }
@@ -372,7 +390,7 @@ impl Interpreter {
                             .members
                             .keys()
                             .enumerate()
-                            .map(|(i, k)| (i.to_string(), ExprValue::String(k.clone())))
+                            .map(|(i, k)| (ExprValue::Integer(i as _), k.clone()))
                             .collect(),
                     }))
                 } else {
@@ -391,7 +409,7 @@ impl Interpreter {
                             .members
                             .values()
                             .enumerate()
-                            .map(|(i, v)| (i.to_string(), v.clone()))
+                            .map(|(i, v)| (ExprValue::Integer(i as _), v.clone()))
                             .collect(),
                     }))
                 } else {
@@ -418,11 +436,9 @@ impl Interpreter {
                 body,
             } => {
                 if arg_symbols.len() != args.len() {
-                    return Err(WalkingError::ArgumentCountMismatch(
-                        arg_symbols.len(),
-                        args.len(),
-                    )
-                    .into());
+                    return Err(
+                        WalkingError::ArgumentCountMismatch(arg_symbols.len(), args.len()).into(),
+                    );
                 }
 
                 let symbol = symbol.into_symbol(&mut self.interner);
@@ -608,10 +624,10 @@ impl Interpreter {
                 new_obj,
                 false,
             ),
-            _ => Err(WalkingError::InvalidDataType(
-                "Cannot assign to this expression".to_string(),
-            )
-            .into()),
+            _ => Err(
+                WalkingError::InvalidDataType("Cannot assign to this expression".to_string())
+                    .into(),
+            ),
         }
     }
 
@@ -650,7 +666,7 @@ impl Interpreter {
                 let obj_data = obj.as_object()?;
 
                 let mut new_members = obj_data.members.clone();
-                new_members.insert(field.clone(), value);
+                new_members.insert(ExprValue::String(field.clone()), value);
 
                 let new_obj = ExprValue::object(obj_data.name.clone(), new_members);
                 self.assign_back(receiver.as_ref(), new_obj)
@@ -670,7 +686,7 @@ impl Interpreter {
                     ExprValue::Integer(x) => x.to_string(),
                     x => return Err(WalkingError::InvalidDataType(x.to_string()).into()),
                 };
-                new_members.insert(key, value);
+                new_members.insert(ExprValue::String(key), value);
 
                 let new_obj = ExprValue::object(obj_data.name.clone(), new_members);
                 self.assign_back(receiver.as_ref(), new_obj)
@@ -703,16 +719,15 @@ impl Interpreter {
             E::Integer(x) => Ok(EV::Integer(*x)),
             E::Float(x) => Ok(EV::Float(x.into_inner())),
             E::Bool(x) => Ok(EV::Bool(*x)),
-            E::Error => Err(WalkingError::InvalidDataType(
-                "<parse error placeholder>".to_string(),
-            )
-            .into()),
+            E::Error => {
+                Err(WalkingError::InvalidDataType("<parse error placeholder>".to_string()).into())
+            }
             E::IndexAccess { reciever, expr } => {
                 let val = self.eval(expr.as_ref())?;
                 let receiver_val = self.eval(reciever.as_ref())?;
 
                 if let EV::Object(obj) = receiver_val
-                    && let Some(val) = obj.members.get(&val.to_string())
+                    && let Some(val) = obj.members.get(&val)
                 {
                     return Ok(val.clone());
                 }
@@ -814,10 +829,10 @@ impl Interpreter {
                 }
             }
             E::StructInit { name, members } => {
-                let mut obj = BTreeMap::new();
+                let mut obj = HashMap::new();
 
                 for member in members {
-                    obj.insert(member.name.clone(), self.eval(&member.expr)?);
+                    obj.insert(member.name.clone().into(), self.eval(&member.expr)?);
                 }
 
                 Ok(EV::object(name.to_string(), obj))
@@ -828,7 +843,7 @@ impl Interpreter {
 
                 obj_data
                     .members
-                    .get(accessor)
+                    .get(&accessor.clone().into())
                     .cloned()
                     .ok_or_else(|| WalkingError::MissingField(accessor.clone()).into())
             }
@@ -850,7 +865,7 @@ impl Interpreter {
 
                 let member = obj_data
                     .members
-                    .get(method)
+                    .get(&method.clone().into())
                     .ok_or_else(|| WalkingError::MissingField(method.clone()))?;
 
                 let func = member.as_function()?;
@@ -865,14 +880,18 @@ impl Interpreter {
             } => {
                 let target = self.eval(target.as_ref())?;
                 let target = target.as_object()?;
-                let next = target.get("next")?.as_function()?;
+                let next = target.get(&"next".to_owned().into())?.as_function()?;
                 loop {
                     let val = self.exec_func("next", vec![], next)?;
                     let val = val.as_object()?;
                     if val.name == "None" {
                         break Ok(ExprValue::Unit);
                     } else if val.name == "Some" {
-                        self.assign_place(&place.node, val.get("item")?.clone(), true)?;
+                        self.assign_place(
+                            &place.node,
+                            val.get(&"item".to_owned().into())?.clone(),
+                            true,
+                        )?;
                         self.interpret(body)?;
                     } else {
                         return Err(WalkingError::InvalidDataType(format!(

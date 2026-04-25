@@ -5,6 +5,11 @@ fn next(self) {
         return None {};
     }
 
+    let pre = self.index;
+
+    self.index += 1;
+    print(self.index);
+
     Some { item: self.arr[self.keys[self.index]] }
 }
 
@@ -31,4 +36,9 @@ fn new_array(n) {
     arr
 }
 
-print(iter(new_array(1)).next());
+let arr = iter(new_array(4));
+
+print(arr.next());
+print(arr.next());
+print(arr.next());
+print(arr.next());
