@@ -2,19 +2,39 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"fn add(x: i32, y: i32) -> i32 { x + y }\")"
 ---
-- FunctionDefinition:
-    name: add
-    args:
-      - name: x
-        type_annotation: i32
-      - name: y
-        type_annotation: i32
-    return_type: i32
-    body:
-      - Expr:
-          Binary:
-            a:
-              Ident: x
-            b:
-              Ident: y
-            operator: Add
+- node:
+    FunctionDefinition:
+      name: add
+      args:
+        - name: x
+          type_annotation: i32
+        - name: y
+          type_annotation: i32
+      return_type: i32
+      body:
+        - node:
+            Expr:
+              node:
+                Binary:
+                  a:
+                    node:
+                      Ident: x
+                    span:
+                      start: 32
+                      end: 33
+                  b:
+                    node:
+                      Ident: y
+                    span:
+                      start: 36
+                      end: 37
+                  operator: Add
+              span:
+                start: 32
+                end: 37
+          span:
+            start: 32
+            end: 37
+  span:
+    start: 0
+    end: 39

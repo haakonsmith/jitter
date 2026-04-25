@@ -2,9 +2,25 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"arr[0];\")"
 ---
-- Expr:
-    IndexAccess:
-      reciever:
-        Ident: arr
-      expr:
-        Integer: 0
+- node:
+    Expr:
+      node:
+        IndexAccess:
+          reciever:
+            node:
+              Ident: arr
+            span:
+              start: 0
+              end: 3
+          expr:
+            node:
+              Integer: 0
+            span:
+              start: 4
+              end: 5
+      span:
+        start: 0
+        end: 6
+  span:
+    start: 0
+    end: 6

@@ -2,28 +2,68 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"fn compute(x) { let y = x + 1; y * 2 }\")"
 ---
-- FunctionDefinition:
-    name: compute
-    args:
-      - name: x
-        type_annotation: ~
-    return_type: ~
-    body:
-      - Assignment:
-          target:
-            Ident: y
-          rhs:
-            Binary:
-              a:
-                Ident: x
-              b:
-                Integer: 1
-              operator: Add
-          declaration: true
-      - Expr:
-          Binary:
-            a:
-              Ident: y
-            b:
-              Integer: 2
-            operator: Multiply
+- node:
+    FunctionDefinition:
+      name: compute
+      args:
+        - name: x
+          type_annotation: ~
+      return_type: ~
+      body:
+        - node:
+            Assignment:
+              target:
+                node:
+                  Ident: y
+                span:
+                  start: 20
+                  end: 21
+              rhs:
+                node:
+                  Binary:
+                    a:
+                      node:
+                        Ident: x
+                      span:
+                        start: 24
+                        end: 25
+                    b:
+                      node:
+                        Integer: 1
+                      span:
+                        start: 28
+                        end: 29
+                    operator: Add
+                span:
+                  start: 24
+                  end: 29
+              declaration: true
+          span:
+            start: 16
+            end: 29
+        - node:
+            Expr:
+              node:
+                Binary:
+                  a:
+                    node:
+                      Ident: y
+                    span:
+                      start: 31
+                      end: 32
+                  b:
+                    node:
+                      Integer: 2
+                    span:
+                      start: 35
+                      end: 36
+                  operator: Multiply
+              span:
+                start: 31
+                end: 36
+          span:
+            start: 31
+            end: 36
+  span:
+    start: 0
+    end: 38

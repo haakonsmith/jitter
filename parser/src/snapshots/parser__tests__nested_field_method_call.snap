@@ -2,21 +2,53 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"obj.field.process(x.y, a.b())\")"
 ---
-- Expr:
-    MethodCall:
-      reciever:
-        FieldAccess:
+- node:
+    Expr:
+      node:
+        MethodCall:
           reciever:
-            Ident: obj
-          accessor: field
-      method: process
-      args:
-        - FieldAccess:
-            reciever:
-              Ident: x
-            accessor: y
-        - MethodCall:
-            reciever:
-              Ident: a
-            method: b
-            args: []
+            node:
+              FieldAccess:
+                reciever:
+                  node:
+                    Ident: obj
+                  span:
+                    start: 0
+                    end: 3
+                accessor: field
+            span:
+              start: 0
+              end: 9
+          method: process
+          args:
+            - node:
+                FieldAccess:
+                  reciever:
+                    node:
+                      Ident: x
+                    span:
+                      start: 18
+                      end: 19
+                  accessor: y
+              span:
+                start: 18
+                end: 21
+            - node:
+                MethodCall:
+                  reciever:
+                    node:
+                      Ident: a
+                    span:
+                      start: 23
+                      end: 24
+                  method: b
+                  args: []
+              span:
+                start: 23
+                end: 28
+      span:
+        start: 0
+        end: 29
+  span:
+    start: 0
+    end: 29

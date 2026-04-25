@@ -2,15 +2,39 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"let x = 1;let y = 2;\")"
 ---
-- Assignment:
-    target:
-      Ident: x
-    rhs:
-      Integer: 1
-    declaration: true
-- Assignment:
-    target:
-      Ident: y
-    rhs:
-      Integer: 2
-    declaration: true
+- node:
+    Assignment:
+      target:
+        node:
+          Ident: x
+        span:
+          start: 4
+          end: 5
+      rhs:
+        node:
+          Integer: 1
+        span:
+          start: 8
+          end: 9
+      declaration: true
+  span:
+    start: 0
+    end: 9
+- node:
+    Assignment:
+      target:
+        node:
+          Ident: y
+        span:
+          start: 14
+          end: 15
+      rhs:
+        node:
+          Integer: 2
+        span:
+          start: 18
+          end: 19
+      declaration: true
+  span:
+    start: 10
+    end: 19

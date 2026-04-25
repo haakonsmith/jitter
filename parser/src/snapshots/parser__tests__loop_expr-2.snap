@@ -2,17 +2,45 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"let x = while 1 {}; while 1 {}\")"
 ---
-- Assignment:
-    target:
-      Ident: x
-    rhs:
-      While:
-        condition:
-          Integer: 1
-        body: []
-    declaration: true
-- Expr:
-    While:
-      condition:
-        Integer: 1
-      body: []
+- node:
+    Assignment:
+      target:
+        node:
+          Ident: x
+        span:
+          start: 4
+          end: 5
+      rhs:
+        node:
+          While:
+            condition:
+              node:
+                Integer: 1
+              span:
+                start: 14
+                end: 15
+            body: []
+        span:
+          start: 8
+          end: 18
+      declaration: true
+  span:
+    start: 0
+    end: 18
+- node:
+    Expr:
+      node:
+        While:
+          condition:
+            node:
+              Integer: 1
+            span:
+              start: 26
+              end: 27
+          body: []
+      span:
+        start: 20
+        end: 30
+  span:
+    start: 20
+    end: 30

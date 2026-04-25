@@ -2,13 +2,41 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"(x + y)(arg1, arg2)\")"
 ---
-- Expr:
-    Call:
-      - Binary:
-          a:
-            Ident: x
-          b:
-            Ident: y
-          operator: Add
-      - - Ident: arg1
-        - Ident: arg2
+- node:
+    Expr:
+      node:
+        Call:
+          - node:
+              Binary:
+                a:
+                  node:
+                    Ident: x
+                  span:
+                    start: 1
+                    end: 2
+                b:
+                  node:
+                    Ident: y
+                  span:
+                    start: 5
+                    end: 6
+                operator: Add
+            span:
+              start: 1
+              end: 6
+          - - node:
+                Ident: arg1
+              span:
+                start: 8
+                end: 12
+            - node:
+                Ident: arg2
+              span:
+                start: 14
+                end: 18
+      span:
+        start: 1
+        end: 19
+  span:
+    start: 1
+    end: 19

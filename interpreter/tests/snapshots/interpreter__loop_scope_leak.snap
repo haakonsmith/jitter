@@ -2,4 +2,10 @@
 source: interpreter/tests/interpreter.rs
 expression: res
 ---
-Err(MissingVariable("y"))
+Err(RuntimeError(
+  kind: MissingVariable("y"),
+  span: Some(Range(
+    start: 158,
+    end: 159,
+  )),
+))

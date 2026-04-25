@@ -2,50 +2,134 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"fn factorial(n) { let result = 1; while n > 0 { result *= n; n -= 1; } result }\")"
 ---
-- FunctionDefinition:
-    name: factorial
-    args:
-      - name: n
-        type_annotation: ~
-    return_type: ~
-    body:
-      - Assignment:
-          target:
-            Ident: result
-          rhs:
-            Integer: 1
-          declaration: true
-      - Expr:
-          While:
-            condition:
-              Binary:
-                a:
-                  Ident: n
-                b:
-                  Integer: 0
-                operator: GreaterThan
-            body:
-              - Assignment:
-                  target:
-                    Ident: result
-                  rhs:
-                    Binary:
-                      a:
-                        Ident: result
-                      b:
-                        Ident: n
-                      operator: Multiply
-                  declaration: false
-              - Assignment:
-                  target:
-                    Ident: n
-                  rhs:
-                    Binary:
-                      a:
-                        Ident: n
-                      b:
-                        Integer: 1
-                      operator: Subtract
-                  declaration: false
-      - Expr:
-          Ident: result
+- node:
+    FunctionDefinition:
+      name: factorial
+      args:
+        - name: n
+          type_annotation: ~
+      return_type: ~
+      body:
+        - node:
+            Assignment:
+              target:
+                node:
+                  Ident: result
+                span:
+                  start: 22
+                  end: 28
+              rhs:
+                node:
+                  Integer: 1
+                span:
+                  start: 31
+                  end: 32
+              declaration: true
+          span:
+            start: 18
+            end: 32
+        - node:
+            Expr:
+              node:
+                While:
+                  condition:
+                    node:
+                      Binary:
+                        a:
+                          node:
+                            Ident: n
+                          span:
+                            start: 40
+                            end: 41
+                        b:
+                          node:
+                            Integer: 0
+                          span:
+                            start: 44
+                            end: 45
+                        operator: GreaterThan
+                    span:
+                      start: 40
+                      end: 45
+                  body:
+                    - node:
+                        Assignment:
+                          target:
+                            node:
+                              Ident: result
+                            span:
+                              start: 48
+                              end: 54
+                          rhs:
+                            node:
+                              Binary:
+                                a:
+                                  node:
+                                    Ident: result
+                                  span:
+                                    start: 48
+                                    end: 54
+                                b:
+                                  node:
+                                    Ident: n
+                                  span:
+                                    start: 58
+                                    end: 59
+                                operator: Multiply
+                            span:
+                              start: 48
+                              end: 59
+                          declaration: false
+                      span:
+                        start: 48
+                        end: 59
+                    - node:
+                        Assignment:
+                          target:
+                            node:
+                              Ident: n
+                            span:
+                              start: 61
+                              end: 62
+                          rhs:
+                            node:
+                              Binary:
+                                a:
+                                  node:
+                                    Ident: n
+                                  span:
+                                    start: 61
+                                    end: 62
+                                b:
+                                  node:
+                                    Integer: 1
+                                  span:
+                                    start: 66
+                                    end: 67
+                                operator: Subtract
+                            span:
+                              start: 61
+                              end: 67
+                          declaration: false
+                      span:
+                        start: 61
+                        end: 67
+              span:
+                start: 34
+                end: 70
+          span:
+            start: 34
+            end: 70
+        - node:
+            Expr:
+              node:
+                Ident: result
+              span:
+                start: 71
+                end: 77
+          span:
+            start: 71
+            end: 77
+  span:
+    start: 0
+    end: 79

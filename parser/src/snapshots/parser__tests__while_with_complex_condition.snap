@@ -2,24 +2,64 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"while x + 1 { y *= 2; }\")"
 ---
-- Expr:
-    While:
-      condition:
-        Binary:
-          a:
-            Ident: x
-          b:
-            Integer: 1
-          operator: Add
-      body:
-        - Assignment:
-            target:
-              Ident: y
-            rhs:
+- node:
+    Expr:
+      node:
+        While:
+          condition:
+            node:
               Binary:
                 a:
-                  Ident: y
+                  node:
+                    Ident: x
+                  span:
+                    start: 6
+                    end: 7
                 b:
-                  Integer: 2
-                operator: Multiply
-            declaration: false
+                  node:
+                    Integer: 1
+                  span:
+                    start: 10
+                    end: 11
+                operator: Add
+            span:
+              start: 6
+              end: 11
+          body:
+            - node:
+                Assignment:
+                  target:
+                    node:
+                      Ident: y
+                    span:
+                      start: 14
+                      end: 15
+                  rhs:
+                    node:
+                      Binary:
+                        a:
+                          node:
+                            Ident: y
+                          span:
+                            start: 14
+                            end: 15
+                        b:
+                          node:
+                            Integer: 2
+                          span:
+                            start: 19
+                            end: 20
+                        operator: Multiply
+                    span:
+                      start: 14
+                      end: 20
+                  declaration: false
+              span:
+                start: 14
+                end: 20
+      span:
+        start: 0
+        end: 23
+  span:
+    start: 0
+    end: 23

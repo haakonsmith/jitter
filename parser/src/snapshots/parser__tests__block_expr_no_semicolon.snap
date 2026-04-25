@@ -2,16 +2,44 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"let x = { 1 + 2 };\")"
 ---
-- Assignment:
-    target:
-      Ident: x
-    rhs:
-      Block:
-        - Expr:
-            Binary:
-              a:
-                Integer: 1
-              b:
-                Integer: 2
-              operator: Add
-    declaration: true
+- node:
+    Assignment:
+      target:
+        node:
+          Ident: x
+        span:
+          start: 4
+          end: 5
+      rhs:
+        node:
+          Block:
+            - node:
+                Expr:
+                  node:
+                    Binary:
+                      a:
+                        node:
+                          Integer: 1
+                        span:
+                          start: 10
+                          end: 11
+                      b:
+                        node:
+                          Integer: 2
+                        span:
+                          start: 14
+                          end: 15
+                      operator: Add
+                  span:
+                    start: 10
+                    end: 15
+              span:
+                start: 10
+                end: 15
+        span:
+          start: 8
+          end: 17
+      declaration: true
+  span:
+    start: 0
+    end: 17

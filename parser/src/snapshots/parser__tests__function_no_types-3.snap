@@ -2,77 +2,229 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"let y = 5;\n            fn f(y) {\n                {\n                    if true {\n\n                        if y > 20 {\n                        y += 4;\n                            return y;\n                        }\n                }\n                }\n                y += 4;\n                f(y + 1)\n            }\n            f(y + 2)\")"
 ---
-- Assignment:
-    target:
-      Ident: y
-    rhs:
-      Integer: 5
-    declaration: true
-- FunctionDefinition:
-    name: f
-    args:
-      - name: y
-        type_annotation: ~
-    return_type: ~
-    body:
-      - Expr:
-          Block:
-            - Expr:
-                If:
-                  condition:
-                    Bool: true
-                  then_branch:
-                    - Expr:
-                        If:
-                          condition:
-                            Binary:
-                              a:
-                                Ident: y
-                              b:
-                                Integer: 20
-                              operator: GreaterThan
-                          then_branch:
-                            - Assignment:
-                                target:
-                                  Ident: y
-                                rhs:
-                                  Binary:
-                                    a:
-                                      Ident: y
-                                    b:
-                                      Integer: 4
-                                    operator: Add
-                                declaration: false
-                            - Return:
-                                Ident: y
-                          else_branch: ~
-                  else_branch: ~
-      - Assignment:
-          target:
-            Ident: y
-          rhs:
-            Binary:
-              a:
-                Ident: y
-              b:
-                Integer: 4
-              operator: Add
-          declaration: false
-      - Expr:
-          Call:
-            - Ident: f
-            - - Binary:
+- node:
+    Assignment:
+      target:
+        node:
+          Ident: y
+        span:
+          start: 4
+          end: 5
+      rhs:
+        node:
+          Integer: 5
+        span:
+          start: 8
+          end: 9
+      declaration: true
+  span:
+    start: 0
+    end: 9
+- node:
+    FunctionDefinition:
+      name: f
+      args:
+        - name: y
+          type_annotation: ~
+      return_type: ~
+      body:
+        - node:
+            Expr:
+              node:
+                Block:
+                  - node:
+                      Expr:
+                        node:
+                          If:
+                            condition:
+                              node:
+                                Bool: true
+                              span:
+                                start: 74
+                                end: 78
+                            then_branch:
+                              - node:
+                                  Expr:
+                                    node:
+                                      If:
+                                        condition:
+                                          node:
+                                            Binary:
+                                              a:
+                                                node:
+                                                  Ident: y
+                                                span:
+                                                  start: 109
+                                                  end: 110
+                                              b:
+                                                node:
+                                                  Integer: 20
+                                                span:
+                                                  start: 113
+                                                  end: 115
+                                              operator: GreaterThan
+                                          span:
+                                            start: 109
+                                            end: 115
+                                        then_branch:
+                                          - node:
+                                              Assignment:
+                                                target:
+                                                  node:
+                                                    Ident: y
+                                                  span:
+                                                    start: 142
+                                                    end: 143
+                                                rhs:
+                                                  node:
+                                                    Binary:
+                                                      a:
+                                                        node:
+                                                          Ident: y
+                                                        span:
+                                                          start: 142
+                                                          end: 143
+                                                      b:
+                                                        node:
+                                                          Integer: 4
+                                                        span:
+                                                          start: 147
+                                                          end: 148
+                                                      operator: Add
+                                                  span:
+                                                    start: 142
+                                                    end: 148
+                                                declaration: false
+                                            span:
+                                              start: 142
+                                              end: 148
+                                          - node:
+                                              Return:
+                                                node:
+                                                  Ident: y
+                                                span:
+                                                  start: 185
+                                                  end: 186
+                                            span:
+                                              start: 178
+                                              end: 186
+                                        else_branch: ~
+                                    span:
+                                      start: 106
+                                      end: 213
+                                span:
+                                  start: 106
+                                  end: 213
+                            else_branch: ~
+                        span:
+                          start: 71
+                          end: 231
+                    span:
+                      start: 71
+                      end: 231
+              span:
+                start: 49
+                end: 249
+          span:
+            start: 49
+            end: 249
+        - node:
+            Assignment:
+              target:
+                node:
+                  Ident: y
+                span:
+                  start: 266
+                  end: 267
+              rhs:
+                node:
+                  Binary:
+                    a:
+                      node:
+                        Ident: y
+                      span:
+                        start: 266
+                        end: 267
+                    b:
+                      node:
+                        Integer: 4
+                      span:
+                        start: 271
+                        end: 272
+                    operator: Add
+                span:
+                  start: 266
+                  end: 272
+              declaration: false
+          span:
+            start: 266
+            end: 272
+        - node:
+            Expr:
+              node:
+                Call:
+                  - node:
+                      Ident: f
+                    span:
+                      start: 290
+                      end: 291
+                  - - node:
+                        Binary:
+                          a:
+                            node:
+                              Ident: y
+                            span:
+                              start: 292
+                              end: 293
+                          b:
+                            node:
+                              Integer: 1
+                            span:
+                              start: 296
+                              end: 297
+                          operator: Add
+                      span:
+                        start: 292
+                        end: 297
+              span:
+                start: 290
+                end: 298
+          span:
+            start: 290
+            end: 298
+  span:
+    start: 23
+    end: 312
+- node:
+    Expr:
+      node:
+        Call:
+          - node:
+              Ident: f
+            span:
+              start: 325
+              end: 326
+          - - node:
+                Binary:
                   a:
-                    Ident: y
+                    node:
+                      Ident: y
+                    span:
+                      start: 327
+                      end: 328
                   b:
-                    Integer: 1
+                    node:
+                      Integer: 2
+                    span:
+                      start: 331
+                      end: 332
                   operator: Add
-- Expr:
-    Call:
-      - Ident: f
-      - - Binary:
-            a:
-              Ident: y
-            b:
-              Integer: 2
-            operator: Add
+              span:
+                start: 327
+                end: 332
+      span:
+        start: 325
+        end: 333
+  span:
+    start: 325
+    end: 333

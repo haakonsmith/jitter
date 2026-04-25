@@ -2,21 +2,69 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"if 1 { 1 } if 2 { 2 } else { 3 }\")"
 ---
-- Expr:
-    If:
-      condition:
-        Integer: 1
-      then_branch:
-        - Expr:
-            Integer: 1
-      else_branch: ~
-- Expr:
-    If:
-      condition:
-        Integer: 2
-      then_branch:
-        - Expr:
-            Integer: 2
-      else_branch:
-        - Expr:
-            Integer: 3
+- node:
+    Expr:
+      node:
+        If:
+          condition:
+            node:
+              Integer: 1
+            span:
+              start: 3
+              end: 4
+          then_branch:
+            - node:
+                Expr:
+                  node:
+                    Integer: 1
+                  span:
+                    start: 7
+                    end: 8
+              span:
+                start: 7
+                end: 8
+          else_branch: ~
+      span:
+        start: 0
+        end: 10
+  span:
+    start: 0
+    end: 10
+- node:
+    Expr:
+      node:
+        If:
+          condition:
+            node:
+              Integer: 2
+            span:
+              start: 14
+              end: 15
+          then_branch:
+            - node:
+                Expr:
+                  node:
+                    Integer: 2
+                  span:
+                    start: 18
+                    end: 19
+              span:
+                start: 18
+                end: 19
+          else_branch:
+            - node:
+                Expr:
+                  node:
+                    Integer: 3
+                  span:
+                    start: 29
+                    end: 30
+              span:
+                start: 29
+                end: 30
+      span:
+        start: 11
+        end: 32
+  span:
+    start: 11
+    end: 32

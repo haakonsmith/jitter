@@ -2,47 +2,127 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"x += 1; y -= 2; z *= 3; w /= 4;\")"
 ---
-- Assignment:
-    target:
-      Ident: x
-    rhs:
-      Binary:
-        a:
+- node:
+    Assignment:
+      target:
+        node:
           Ident: x
-        b:
-          Integer: 1
-        operator: Add
-    declaration: false
-- Assignment:
-    target:
-      Ident: y
-    rhs:
-      Binary:
-        a:
+        span:
+          start: 0
+          end: 1
+      rhs:
+        node:
+          Binary:
+            a:
+              node:
+                Ident: x
+              span:
+                start: 0
+                end: 1
+            b:
+              node:
+                Integer: 1
+              span:
+                start: 5
+                end: 6
+            operator: Add
+        span:
+          start: 0
+          end: 6
+      declaration: false
+  span:
+    start: 0
+    end: 6
+- node:
+    Assignment:
+      target:
+        node:
           Ident: y
-        b:
-          Integer: 2
-        operator: Subtract
-    declaration: false
-- Assignment:
-    target:
-      Ident: z
-    rhs:
-      Binary:
-        a:
+        span:
+          start: 8
+          end: 9
+      rhs:
+        node:
+          Binary:
+            a:
+              node:
+                Ident: y
+              span:
+                start: 8
+                end: 9
+            b:
+              node:
+                Integer: 2
+              span:
+                start: 13
+                end: 14
+            operator: Subtract
+        span:
+          start: 8
+          end: 14
+      declaration: false
+  span:
+    start: 8
+    end: 14
+- node:
+    Assignment:
+      target:
+        node:
           Ident: z
-        b:
-          Integer: 3
-        operator: Multiply
-    declaration: false
-- Assignment:
-    target:
-      Ident: w
-    rhs:
-      Binary:
-        a:
+        span:
+          start: 16
+          end: 17
+      rhs:
+        node:
+          Binary:
+            a:
+              node:
+                Ident: z
+              span:
+                start: 16
+                end: 17
+            b:
+              node:
+                Integer: 3
+              span:
+                start: 21
+                end: 22
+            operator: Multiply
+        span:
+          start: 16
+          end: 22
+      declaration: false
+  span:
+    start: 16
+    end: 22
+- node:
+    Assignment:
+      target:
+        node:
           Ident: w
-        b:
-          Integer: 4
-        operator: Divide
-    declaration: false
+        span:
+          start: 24
+          end: 25
+      rhs:
+        node:
+          Binary:
+            a:
+              node:
+                Ident: w
+              span:
+                start: 24
+                end: 25
+            b:
+              node:
+                Integer: 4
+              span:
+                start: 29
+                end: 30
+            operator: Divide
+        span:
+          start: 24
+          end: 30
+      declaration: false
+  span:
+    start: 24
+    end: 30

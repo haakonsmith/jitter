@@ -2,28 +2,80 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"let x = {let x = 1; x+=1; x };\")"
 ---
-- Assignment:
-    target:
-      Ident: x
-    rhs:
-      Block:
-        - Assignment:
-            target:
-              Ident: x
-            rhs:
-              Integer: 1
-            declaration: true
-        - Assignment:
-            target:
-              Ident: x
-            rhs:
-              Binary:
-                a:
-                  Ident: x
-                b:
-                  Integer: 1
-                operator: Add
-            declaration: false
-        - Expr:
-            Ident: x
-    declaration: true
+- node:
+    Assignment:
+      target:
+        node:
+          Ident: x
+        span:
+          start: 4
+          end: 5
+      rhs:
+        node:
+          Block:
+            - node:
+                Assignment:
+                  target:
+                    node:
+                      Ident: x
+                    span:
+                      start: 13
+                      end: 14
+                  rhs:
+                    node:
+                      Integer: 1
+                    span:
+                      start: 17
+                      end: 18
+                  declaration: true
+              span:
+                start: 9
+                end: 18
+            - node:
+                Assignment:
+                  target:
+                    node:
+                      Ident: x
+                    span:
+                      start: 20
+                      end: 21
+                  rhs:
+                    node:
+                      Binary:
+                        a:
+                          node:
+                            Ident: x
+                          span:
+                            start: 20
+                            end: 21
+                        b:
+                          node:
+                            Integer: 1
+                          span:
+                            start: 23
+                            end: 24
+                        operator: Add
+                    span:
+                      start: 20
+                      end: 24
+                  declaration: false
+              span:
+                start: 20
+                end: 24
+            - node:
+                Expr:
+                  node:
+                    Ident: x
+                  span:
+                    start: 26
+                    end: 27
+              span:
+                start: 26
+                end: 27
+        span:
+          start: 8
+          end: 29
+      declaration: true
+  span:
+    start: 0
+    end: 29

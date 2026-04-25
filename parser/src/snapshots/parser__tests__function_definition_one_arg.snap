@@ -2,17 +2,37 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"fn add_one(x) { x + 1 }\")"
 ---
-- FunctionDefinition:
-    name: add_one
-    args:
-      - name: x
-        type_annotation: ~
-    return_type: ~
-    body:
-      - Expr:
-          Binary:
-            a:
-              Ident: x
-            b:
-              Integer: 1
-            operator: Add
+- node:
+    FunctionDefinition:
+      name: add_one
+      args:
+        - name: x
+          type_annotation: ~
+      return_type: ~
+      body:
+        - node:
+            Expr:
+              node:
+                Binary:
+                  a:
+                    node:
+                      Ident: x
+                    span:
+                      start: 16
+                      end: 17
+                  b:
+                    node:
+                      Integer: 1
+                    span:
+                      start: 20
+                      end: 21
+                  operator: Add
+              span:
+                start: 16
+                end: 21
+          span:
+            start: 16
+            end: 21
+  span:
+    start: 0
+    end: 23

@@ -2,9 +2,33 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"add(1, 2, 3)\")"
 ---
-- Expr:
-    Call:
-      - Ident: add
-      - - Integer: 1
-        - Integer: 2
-        - Integer: 3
+- node:
+    Expr:
+      node:
+        Call:
+          - node:
+              Ident: add
+            span:
+              start: 0
+              end: 3
+          - - node:
+                Integer: 1
+              span:
+                start: 4
+                end: 5
+            - node:
+                Integer: 2
+              span:
+                start: 7
+                end: 8
+            - node:
+                Integer: 3
+              span:
+                start: 10
+                end: 11
+      span:
+        start: 0
+        end: 12
+  span:
+    start: 0
+    end: 12

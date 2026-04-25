@@ -2,20 +2,48 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"obj.field *= 2;\")"
 ---
-- Assignment:
-    target:
-      Field:
-        receiver:
-          Ident: obj
-        field: field
-    rhs:
-      Binary:
-        a:
-          FieldAccess:
-            reciever:
-              Ident: obj
-            accessor: field
-        b:
-          Integer: 2
-        operator: Multiply
-    declaration: false
+- node:
+    Assignment:
+      target:
+        node:
+          Field:
+            receiver:
+              node:
+                Ident: obj
+              span:
+                start: 0
+                end: 3
+            field: field
+        span:
+          start: 0
+          end: 9
+      rhs:
+        node:
+          Binary:
+            a:
+              node:
+                FieldAccess:
+                  reciever:
+                    node:
+                      Ident: obj
+                    span:
+                      start: 0
+                      end: 3
+                  accessor: field
+              span:
+                start: 0
+                end: 9
+            b:
+              node:
+                Integer: 2
+              span:
+                start: 13
+                end: 14
+            operator: Multiply
+        span:
+          start: 0
+          end: 14
+      declaration: false
+  span:
+    start: 0
+    end: 14

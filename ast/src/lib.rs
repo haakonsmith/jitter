@@ -1,6 +1,43 @@
+use std::ops::{Deref, DerefMut, Range};
+
 pub use ordered_float::OrderedFloat;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
+
+pub type Span = Range<usize>;
+
+#[derive(Debug, PartialEq, Eq, Clone, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub struct Spanned<T> {
+    pub node: T,
+    pub span: Span,
+}
+
+impl<T> Spanned<T> {
+    pub fn new(node: T, span: Span) -> Self {
+        Self { node, span }
+    }
+
+    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Spanned<U> {
+        Spanned {
+            node: f(self.node),
+            span: self.span,
+        }
+    }
+}
+
+impl<T> Deref for Spanned<T> {
+    type Target = T;
+    fn deref(&self) -> &T {
+        &self.node
+    }
+}
+
+impl<T> DerefMut for Spanned<T> {
+    fn deref_mut(&mut self) -> &mut T {
+        &mut self.node
+    }
+}
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
@@ -42,18 +79,21 @@ pub enum Place {
     /// Discard: `_`
     Wildcard,
     /// Field access: `obj.field`
-    Field { receiver: Box<Expr>, field: String },
+    Field {
+        receiver: Box<Spanned<Expr>>,
+        field: String,
+    },
     /// Index access: `arr[i]`
     Index {
-        receiver: Box<Expr>,
-        index: Box<Expr>,
+        receiver: Box<Spanned<Expr>>,
+        index: Box<Spanned<Expr>>,
     },
     /// Tuple destructuring: `(a, b, c)`
-    Tuple(Vec<Place>),
+    Tuple(Vec<Spanned<Place>>),
     /// Struct destructuring: `Point { x, y }`
     Struct {
         name: String,
-        fields: Vec<(String, Place)>,
+        fields: Vec<(String, Spanned<Place>)>,
     },
 }
 
@@ -61,33 +101,33 @@ pub enum Place {
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum Expr {
     While {
-        condition: Box<Expr>,
-        body: Vec<Stmt>,
+        condition: Box<Spanned<Expr>>,
+        body: Vec<Spanned<Stmt>>,
     },
     For {
-        place: Place,
-        target: Box<Expr>,
-        body: Vec<Stmt>,
+        place: Spanned<Place>,
+        target: Box<Spanned<Expr>>,
+        body: Vec<Spanned<Stmt>>,
     },
     FieldAccess {
-        reciever: Box<Expr>,
+        reciever: Box<Spanned<Expr>>,
         accessor: String,
     },
     MethodCall {
-        reciever: Box<Expr>,
+        reciever: Box<Spanned<Expr>>,
         method: String,
-        args: Vec<Expr>,
+        args: Vec<Spanned<Expr>>,
     },
-    Call(Box<Expr>, Vec<Expr>),
-    Loop(Vec<Stmt>),
-    Block(Vec<Stmt>),
+    Call(Box<Spanned<Expr>>, Vec<Spanned<Expr>>),
+    Loop(Vec<Spanned<Stmt>>),
+    Block(Vec<Spanned<Stmt>>),
     Ident(String),
     Integer(isize),
     Float(OrderedFloat<f64>),
     Bool(bool),
     IndexAccess {
-        reciever: Box<Expr>,
-        expr: Box<Expr>,
+        reciever: Box<Spanned<Expr>>,
+        expr: Box<Spanned<Expr>>,
     },
     StructInit {
         name: String,
@@ -95,19 +135,21 @@ pub enum Expr {
     },
 
     If {
-        condition: Box<Expr>,
-        then_branch: Vec<Stmt>,
-        else_branch: Option<Vec<Stmt>>,
+        condition: Box<Spanned<Expr>>,
+        then_branch: Vec<Spanned<Stmt>>,
+        else_branch: Option<Vec<Spanned<Stmt>>>,
     },
     Unary {
-        a: Box<Expr>,
+        a: Box<Spanned<Expr>>,
         operator: UnaryOperator,
     },
     Binary {
-        a: Box<Expr>,
-        b: Box<Expr>,
+        a: Box<Spanned<Expr>>,
+        b: Box<Spanned<Expr>>,
         operator: BinaryOperator,
     },
+    /// Placeholder produced by parser error recovery so downstream passes can keep going.
+    Error,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
@@ -121,7 +163,7 @@ pub struct MemberDefinition {
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct MemberInit {
     pub name: String,
-    pub expr: Expr,
+    pub expr: Spanned<Expr>,
 }
 
 /// Function argument with optional type annotation
@@ -158,20 +200,20 @@ pub struct SumMember {
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum Stmt {
-    Expr(Expr),
+    Expr(Spanned<Expr>),
     Break {
-        binding: Option<Expr>,
+        binding: Option<Spanned<Expr>>,
     },
     SumDefinition {
         name: String,
         members: Vec<SumMember>,
     },
-    Return(Expr),
+    Return(Spanned<Expr>),
     FunctionDefinition {
         name: String,
         args: Vec<FunctionArg>,
         return_type: Option<String>,
-        body: Vec<Stmt>,
+        body: Vec<Spanned<Stmt>>,
     },
     StructDefinition {
         name: String,
@@ -184,32 +226,17 @@ pub enum Stmt {
     /// - `obj.field = 10` → declaration: false
     /// - `let (a, b) = pair` → declaration: true
     Assignment {
-        target: Place,
-        rhs: Expr,
+        target: Spanned<Place>,
+        rhs: Spanned<Expr>,
         declaration: bool,
     },
+    /// Placeholder produced by parser error recovery.
+    Error,
 }
 
 impl Place {
-    pub fn ident(name: impl Into<String>) -> Self {
-        Place::Ident(name.into())
-    }
-
-    pub fn field(receiver: Expr, field: impl Into<String>) -> Self {
-        Place::Field {
-            receiver: Box::new(receiver),
-            field: field.into(),
-        }
-    }
-
-    pub fn index(receiver: Expr, index: Expr) -> Self {
-        Place::Index {
-            receiver: Box::new(receiver),
-            index: Box::new(index),
-        }
-    }
-
-    /// Convert Place to Expr (useful for compound assignments like `x += 1`)
+    /// Convert Place to Expr (useful for compound assignments like `x += 1`).
+    /// Returns the resulting Expr so the caller can attach an appropriate span.
     pub fn to_expr(&self) -> Option<Expr> {
         match self {
             Place::Ident(name) => Some(Expr::Ident(name.clone())),
@@ -222,23 +249,6 @@ impl Place {
                 expr: index.clone(),
             }),
             Place::Wildcard | Place::Tuple(_) | Place::Struct { .. } => None,
-        }
-    }
-}
-
-impl Expr {
-    pub fn binary(a: Expr, b: Expr, operator: BinaryOperator) -> Self {
-        Self::Binary {
-            a: Box::new(a),
-            b: Box::new(b),
-            operator,
-        }
-    }
-
-    pub fn unary(a: Expr, operator: UnaryOperator) -> Self {
-        Self::Unary {
-            a: Box::new(a),
-            operator,
         }
     }
 }

@@ -2,4 +2,7 @@
 source: interpreter/tests/interpreter.rs
 expression: res
 ---
-Err(MissingVariable("x"))
+Err(RuntimeError(
+  kind: MissingVariable("x"),
+  span: None,
+))

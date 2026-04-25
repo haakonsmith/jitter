@@ -2,9 +2,21 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"obj.method()\")"
 ---
-- Expr:
-    MethodCall:
-      reciever:
-        Ident: obj
-      method: method
-      args: []
+- node:
+    Expr:
+      node:
+        MethodCall:
+          reciever:
+            node:
+              Ident: obj
+            span:
+              start: 0
+              end: 3
+          method: method
+          args: []
+      span:
+        start: 0
+        end: 12
+  span:
+    start: 0
+    end: 12

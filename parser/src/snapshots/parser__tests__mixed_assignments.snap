@@ -2,29 +2,73 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"let obj = Thing { x: 1 }; obj.x = 2; y = 3;\")"
 ---
-- Assignment:
-    target:
-      Ident: obj
-    rhs:
-      StructInit:
-        name: Thing
-        members:
-          - name: x
-            expr:
-              Integer: 1
-    declaration: true
-- Assignment:
-    target:
-      Field:
-        receiver:
+- node:
+    Assignment:
+      target:
+        node:
           Ident: obj
-        field: x
-    rhs:
-      Integer: 2
-    declaration: false
-- Assignment:
-    target:
-      Ident: y
-    rhs:
-      Integer: 3
-    declaration: false
+        span:
+          start: 4
+          end: 7
+      rhs:
+        node:
+          StructInit:
+            name: Thing
+            members:
+              - name: x
+                expr:
+                  node:
+                    Integer: 1
+                  span:
+                    start: 21
+                    end: 22
+        span:
+          start: 10
+          end: 24
+      declaration: true
+  span:
+    start: 0
+    end: 24
+- node:
+    Assignment:
+      target:
+        node:
+          Field:
+            receiver:
+              node:
+                Ident: obj
+              span:
+                start: 26
+                end: 29
+            field: x
+        span:
+          start: 26
+          end: 31
+      rhs:
+        node:
+          Integer: 2
+        span:
+          start: 34
+          end: 35
+      declaration: false
+  span:
+    start: 26
+    end: 35
+- node:
+    Assignment:
+      target:
+        node:
+          Ident: y
+        span:
+          start: 37
+          end: 38
+      rhs:
+        node:
+          Integer: 3
+        span:
+          start: 41
+          end: 42
+      declaration: false
+  span:
+    start: 37
+    end: 42

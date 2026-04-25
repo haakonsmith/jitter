@@ -2,10 +2,22 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"fn foo() { 1 }\")"
 ---
-- FunctionDefinition:
-    name: foo
-    args: []
-    return_type: ~
-    body:
-      - Expr:
-          Integer: 1
+- node:
+    FunctionDefinition:
+      name: foo
+      args: []
+      return_type: ~
+      body:
+        - node:
+            Expr:
+              node:
+                Integer: 1
+              span:
+                start: 11
+                end: 12
+          span:
+            start: 11
+            end: 12
+  span:
+    start: 0
+    end: 14

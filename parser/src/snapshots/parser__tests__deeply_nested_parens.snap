@@ -2,20 +2,52 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"((1 + 2) * (3 + 4))\")"
 ---
-- Expr:
-    Binary:
-      a:
+- node:
+    Expr:
+      node:
         Binary:
           a:
-            Integer: 1
+            node:
+              Binary:
+                a:
+                  node:
+                    Integer: 1
+                  span:
+                    start: 2
+                    end: 3
+                b:
+                  node:
+                    Integer: 2
+                  span:
+                    start: 6
+                    end: 7
+                operator: Add
+            span:
+              start: 2
+              end: 7
           b:
-            Integer: 2
-          operator: Add
-      b:
-        Binary:
-          a:
-            Integer: 3
-          b:
-            Integer: 4
-          operator: Add
-      operator: Multiply
+            node:
+              Binary:
+                a:
+                  node:
+                    Integer: 3
+                  span:
+                    start: 12
+                    end: 13
+                b:
+                  node:
+                    Integer: 4
+                  span:
+                    start: 16
+                    end: 17
+                operator: Add
+            span:
+              start: 12
+              end: 17
+          operator: Multiply
+      span:
+        start: 2
+        end: 17
+  span:
+    start: 2
+    end: 17

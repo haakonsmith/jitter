@@ -2,12 +2,36 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"{ 1 + 2 }\")"
 ---
-- Expr:
-    Block:
-      - Expr:
-          Binary:
-            a:
-              Integer: 1
-            b:
-              Integer: 2
-            operator: Add
+- node:
+    Expr:
+      node:
+        Block:
+          - node:
+              Expr:
+                node:
+                  Binary:
+                    a:
+                      node:
+                        Integer: 1
+                      span:
+                        start: 2
+                        end: 3
+                    b:
+                      node:
+                        Integer: 2
+                      span:
+                        start: 6
+                        end: 7
+                    operator: Add
+                span:
+                  start: 2
+                  end: 7
+            span:
+              start: 2
+              end: 7
+      span:
+        start: 0
+        end: 9
+  span:
+    start: 0
+    end: 9

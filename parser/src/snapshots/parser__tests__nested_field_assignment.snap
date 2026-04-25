@@ -2,15 +2,35 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"obj.inner.field = 10;\")"
 ---
-- Assignment:
-    target:
-      Field:
-        receiver:
-          FieldAccess:
-            reciever:
-              Ident: obj
-            accessor: inner
-        field: field
-    rhs:
-      Integer: 10
-    declaration: false
+- node:
+    Assignment:
+      target:
+        node:
+          Field:
+            receiver:
+              node:
+                FieldAccess:
+                  reciever:
+                    node:
+                      Ident: obj
+                    span:
+                      start: 0
+                      end: 3
+                  accessor: inner
+              span:
+                start: 0
+                end: 9
+            field: field
+        span:
+          start: 0
+          end: 15
+      rhs:
+        node:
+          Integer: 10
+        span:
+          start: 18
+          end: 20
+      declaration: false
+  span:
+    start: 0
+    end: 20

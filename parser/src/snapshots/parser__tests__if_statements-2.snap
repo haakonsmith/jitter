@@ -2,13 +2,41 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"if true { 1 } else { 2 }\")"
 ---
-- Expr:
-    If:
-      condition:
-        Bool: true
-      then_branch:
-        - Expr:
-            Integer: 1
-      else_branch:
-        - Expr:
-            Integer: 2
+- node:
+    Expr:
+      node:
+        If:
+          condition:
+            node:
+              Bool: true
+            span:
+              start: 3
+              end: 7
+          then_branch:
+            - node:
+                Expr:
+                  node:
+                    Integer: 1
+                  span:
+                    start: 10
+                    end: 11
+              span:
+                start: 10
+                end: 11
+          else_branch:
+            - node:
+                Expr:
+                  node:
+                    Integer: 2
+                  span:
+                    start: 21
+                    end: 22
+              span:
+                start: 21
+                end: 22
+      span:
+        start: 0
+        end: 24
+  span:
+    start: 0
+    end: 24

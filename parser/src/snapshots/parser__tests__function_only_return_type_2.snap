@@ -2,12 +2,32 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"fn get_number() -> i32 {\n            42;\n            42\n        }\")"
 ---
-- FunctionDefinition:
-    name: get_number
-    args: []
-    return_type: i32
-    body:
-      - Expr:
-          Integer: 42
-      - Expr:
-          Integer: 42
+- node:
+    FunctionDefinition:
+      name: get_number
+      args: []
+      return_type: i32
+      body:
+        - node:
+            Expr:
+              node:
+                Integer: 42
+              span:
+                start: 37
+                end: 39
+          span:
+            start: 37
+            end: 39
+        - node:
+            Expr:
+              node:
+                Integer: 42
+              span:
+                start: 53
+                end: 55
+          span:
+            start: 53
+            end: 55
+  span:
+    start: 0
+    end: 65

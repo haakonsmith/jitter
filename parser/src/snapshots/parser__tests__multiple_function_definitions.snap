@@ -2,24 +2,56 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"fn foo() { 1 } fn bar(x) { x + 1 }\")"
 ---
-- FunctionDefinition:
-    name: foo
-    args: []
-    return_type: ~
-    body:
-      - Expr:
-          Integer: 1
-- FunctionDefinition:
-    name: bar
-    args:
-      - name: x
-        type_annotation: ~
-    return_type: ~
-    body:
-      - Expr:
-          Binary:
-            a:
-              Ident: x
-            b:
-              Integer: 1
-            operator: Add
+- node:
+    FunctionDefinition:
+      name: foo
+      args: []
+      return_type: ~
+      body:
+        - node:
+            Expr:
+              node:
+                Integer: 1
+              span:
+                start: 11
+                end: 12
+          span:
+            start: 11
+            end: 12
+  span:
+    start: 0
+    end: 14
+- node:
+    FunctionDefinition:
+      name: bar
+      args:
+        - name: x
+          type_annotation: ~
+      return_type: ~
+      body:
+        - node:
+            Expr:
+              node:
+                Binary:
+                  a:
+                    node:
+                      Ident: x
+                    span:
+                      start: 27
+                      end: 28
+                  b:
+                    node:
+                      Integer: 1
+                    span:
+                      start: 31
+                      end: 32
+                  operator: Add
+              span:
+                start: 27
+                end: 32
+          span:
+            start: 27
+            end: 32
+  span:
+    start: 15
+    end: 34

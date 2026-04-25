@@ -2,38 +2,110 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"let a = 5; a; a += 10; while a { a -= 1; }\")"
 ---
-- Assignment:
-    target:
-      Ident: a
-    rhs:
-      Integer: 5
-    declaration: true
-- Expr:
-    Ident: a
-- Assignment:
-    target:
-      Ident: a
-    rhs:
-      Binary:
-        a:
+- node:
+    Assignment:
+      target:
+        node:
           Ident: a
-        b:
-          Integer: 10
-        operator: Add
-    declaration: false
-- Expr:
-    While:
-      condition:
+        span:
+          start: 4
+          end: 5
+      rhs:
+        node:
+          Integer: 5
+        span:
+          start: 8
+          end: 9
+      declaration: true
+  span:
+    start: 0
+    end: 9
+- node:
+    Expr:
+      node:
         Ident: a
-      body:
-        - Assignment:
-            target:
+      span:
+        start: 11
+        end: 12
+  span:
+    start: 11
+    end: 12
+- node:
+    Assignment:
+      target:
+        node:
+          Ident: a
+        span:
+          start: 14
+          end: 15
+      rhs:
+        node:
+          Binary:
+            a:
+              node:
+                Ident: a
+              span:
+                start: 14
+                end: 15
+            b:
+              node:
+                Integer: 10
+              span:
+                start: 19
+                end: 21
+            operator: Add
+        span:
+          start: 14
+          end: 21
+      declaration: false
+  span:
+    start: 14
+    end: 21
+- node:
+    Expr:
+      node:
+        While:
+          condition:
+            node:
               Ident: a
-            rhs:
-              Binary:
-                a:
-                  Ident: a
-                b:
-                  Integer: 1
-                operator: Subtract
-            declaration: false
+            span:
+              start: 29
+              end: 30
+          body:
+            - node:
+                Assignment:
+                  target:
+                    node:
+                      Ident: a
+                    span:
+                      start: 33
+                      end: 34
+                  rhs:
+                    node:
+                      Binary:
+                        a:
+                          node:
+                            Ident: a
+                          span:
+                            start: 33
+                            end: 34
+                        b:
+                          node:
+                            Integer: 1
+                          span:
+                            start: 38
+                            end: 39
+                        operator: Subtract
+                    span:
+                      start: 33
+                      end: 39
+                  declaration: false
+              span:
+                start: 33
+                end: 39
+      span:
+        start: 23
+        end: 42
+  span:
+    start: 23
+    end: 42

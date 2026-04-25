@@ -2,29 +2,89 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"let x = 1;\n        loop {\n            x += 1;\n            break x;\n        };\n\n        loop {break;}\")"
 ---
-- Assignment:
-    target:
-      Ident: x
-    rhs:
-      Integer: 1
-    declaration: true
-- Expr:
-    Loop:
-      - Assignment:
-          target:
-            Ident: x
-          rhs:
-            Binary:
-              a:
-                Ident: x
-              b:
-                Integer: 1
-              operator: Add
-          declaration: false
-      - Break:
-          binding:
-            Ident: x
-- Expr:
-    Loop:
-      - Break:
-          binding: ~
+- node:
+    Assignment:
+      target:
+        node:
+          Ident: x
+        span:
+          start: 4
+          end: 5
+      rhs:
+        node:
+          Integer: 1
+        span:
+          start: 8
+          end: 9
+      declaration: true
+  span:
+    start: 0
+    end: 9
+- node:
+    Expr:
+      node:
+        Loop:
+          - node:
+              Assignment:
+                target:
+                  node:
+                    Ident: x
+                  span:
+                    start: 38
+                    end: 39
+                rhs:
+                  node:
+                    Binary:
+                      a:
+                        node:
+                          Ident: x
+                        span:
+                          start: 38
+                          end: 39
+                      b:
+                        node:
+                          Integer: 1
+                        span:
+                          start: 43
+                          end: 44
+                      operator: Add
+                  span:
+                    start: 38
+                    end: 44
+                declaration: false
+            span:
+              start: 38
+              end: 44
+          - node:
+              Break:
+                binding:
+                  node:
+                    Ident: x
+                  span:
+                    start: 64
+                    end: 65
+            span:
+              start: 58
+              end: 65
+      span:
+        start: 19
+        end: 76
+  span:
+    start: 19
+    end: 76
+- node:
+    Expr:
+      node:
+        Loop:
+          - node:
+              Break:
+                binding: ~
+            span:
+              start: 93
+              end: 98
+      span:
+        start: 87
+        end: 100
+  span:
+    start: 87
+    end: 100

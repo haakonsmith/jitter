@@ -2,17 +2,37 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"obj.first().second().third()\")"
 ---
-- Expr:
-    MethodCall:
-      reciever:
+- node:
+    Expr:
+      node:
         MethodCall:
           reciever:
-            MethodCall:
-              reciever:
-                Ident: obj
-              method: first
-              args: []
-          method: second
+            node:
+              MethodCall:
+                reciever:
+                  node:
+                    MethodCall:
+                      reciever:
+                        node:
+                          Ident: obj
+                        span:
+                          start: 0
+                          end: 3
+                      method: first
+                      args: []
+                  span:
+                    start: 0
+                    end: 11
+                method: second
+                args: []
+            span:
+              start: 0
+              end: 20
+          method: third
           args: []
-      method: third
-      args: []
+      span:
+        start: 0
+        end: 28
+  span:
+    start: 0
+    end: 28

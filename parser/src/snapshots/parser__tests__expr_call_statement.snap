@@ -2,13 +2,33 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"(x.y.z)()\")"
 ---
-- Expr:
-    Call:
-      - FieldAccess:
-          reciever:
-            FieldAccess:
-              reciever:
-                Ident: x
-              accessor: y
-          accessor: z
-      - []
+- node:
+    Expr:
+      node:
+        Call:
+          - node:
+              FieldAccess:
+                reciever:
+                  node:
+                    FieldAccess:
+                      reciever:
+                        node:
+                          Ident: x
+                        span:
+                          start: 1
+                          end: 2
+                      accessor: y
+                  span:
+                    start: 1
+                    end: 4
+                accessor: z
+            span:
+              start: 1
+              end: 6
+          - []
+      span:
+        start: 1
+        end: 9
+  span:
+    start: 1
+    end: 9

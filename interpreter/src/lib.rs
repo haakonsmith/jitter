@@ -4,7 +4,9 @@ use std::{
     rc::Rc,
 };
 
-use ast::{BinaryOperator, Expr, MemberDefinition, Place, Stmt, SumMember, UnaryOperator};
+use ast::{
+    BinaryOperator, Expr, MemberDefinition, Place, Span, Spanned, Stmt, SumMember, UnaryOperator,
+};
 use enumset::EnumSet;
 
 #[cfg(feature = "serde")]
@@ -37,7 +39,7 @@ impl IntoSymbol for &String {
     }
 }
 
-#[derive(Debug, thiserror::Error, PartialEq)]
+#[derive(Debug, thiserror::Error, PartialEq, Clone)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum WalkingError {
     #[error("Unexpected expression {0:?}")]
@@ -60,6 +62,39 @@ pub enum WalkingError {
 
     #[error("Field was not found {0}")]
     MissingField(String),
+}
+
+/// Runtime error with optional source-span attached. Helpers (`as_bool`, `lookup`, etc.)
+/// still return bare `WalkingError`; these get auto-promoted via `From<WalkingError>` when
+/// they bubble through `?` into a `Result<_, RuntimeError>`. The walker attaches the span
+/// of the current `Spanned<Expr>` / `Spanned<Stmt>` at each boundary, so the deepest source
+/// of the failure ends up with the most specific span.
+#[derive(Debug, thiserror::Error, PartialEq, Clone)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[error("{kind}")]
+pub struct RuntimeError {
+    pub kind: WalkingError,
+    pub span: Option<Span>,
+}
+
+impl RuntimeError {
+    pub fn new(kind: WalkingError) -> Self {
+        Self { kind, span: None }
+    }
+
+    /// Attach a span only if none was previously set, so the innermost failure wins.
+    pub fn with_span(mut self, span: Span) -> Self {
+        if self.span.is_none() {
+            self.span = Some(span);
+        }
+        self
+    }
+}
+
+impl From<WalkingError> for RuntimeError {
+    fn from(kind: WalkingError) -> Self {
+        Self::new(kind)
+    }
 }
 
 #[derive(Clone)]
@@ -86,7 +121,7 @@ pub enum FunctionInner {
     NativeFunction(NativeFunction),
     InterpFunction {
         args: Vec<Symbol>,
-        body: Vec<Stmt>,
+        body: Vec<Spanned<Stmt>>,
     },
 }
 
@@ -124,7 +159,7 @@ impl ExprValue {
         ExprValue::Function(Rc::new(FunctionInner::NativeFunction(NativeFunction(func))))
     }
 
-    pub fn function(args: Vec<Symbol>, body: Vec<Stmt>) -> ExprValue {
+    pub fn function(args: Vec<Symbol>, body: Vec<Spanned<Stmt>>) -> ExprValue {
         ExprValue::Function(Rc::new(FunctionInner::InterpFunction { args, body }))
     }
 
@@ -375,7 +410,7 @@ impl Interpreter {
         symbol: impl IntoSymbol,
         args: Vec<ExprValue>,
         function: &FunctionInner,
-    ) -> Result<ExprValue, WalkingError> {
+    ) -> Result<ExprValue, RuntimeError> {
         match function {
             FunctionInner::NativeFunction(NativeFunction(pointer)) => Ok(pointer(args)),
             FunctionInner::InterpFunction {
@@ -386,7 +421,8 @@ impl Interpreter {
                     return Err(WalkingError::ArgumentCountMismatch(
                         arg_symbols.len(),
                         args.len(),
-                    ));
+                    )
+                    .into());
                 }
 
                 let symbol = symbol.into_symbol(&mut self.interner);
@@ -441,8 +477,8 @@ impl Interpreter {
     fn in_stack_frame(
         &mut self,
         symbol: Symbol,
-        callback: impl FnOnce(&mut Self) -> Result<ExprValue, WalkingError>,
-    ) -> Result<ExprValue, WalkingError> {
+        callback: impl FnOnce(&mut Self) -> Result<ExprValue, RuntimeError>,
+    ) -> Result<ExprValue, RuntimeError> {
         self.push_stack_frame(symbol);
         let res = callback(self);
         self.pop_stack_frame();
@@ -451,8 +487,8 @@ impl Interpreter {
 
     fn in_scope(
         &mut self,
-        callback: impl FnOnce(&mut Self) -> Result<ExprValue, WalkingError>,
-    ) -> Result<ExprValue, WalkingError> {
+        callback: impl FnOnce(&mut Self) -> Result<ExprValue, RuntimeError>,
+    ) -> Result<ExprValue, RuntimeError> {
         self.push_scope();
         let res = callback(self);
         self.pop_scope();
@@ -461,8 +497,8 @@ impl Interpreter {
 
     fn interpret_in_scope<'a>(
         &mut self,
-        stmts: impl IntoIterator<Item = &'a Stmt>,
-    ) -> Result<ExprValue, WalkingError> {
+        stmts: impl IntoIterator<Item = &'a Spanned<Stmt>>,
+    ) -> Result<ExprValue, RuntimeError> {
         self.in_scope(|this| this.interpret(stmts))
     }
 
@@ -504,7 +540,7 @@ impl Interpreter {
         &mut self,
         key: impl IntoSymbol,
         args: Vec<ExprValue>,
-    ) -> Result<ExprValue, WalkingError> {
+    ) -> Result<ExprValue, RuntimeError> {
         let symbol = key.into_symbol(&mut self.interner);
 
         let func = self
@@ -557,9 +593,13 @@ impl Interpreter {
     }
 
     /// Assign back to the expression that produced an object
-    fn assign_back(&mut self, receiver: &Expr, new_obj: ExprValue) -> Result<(), WalkingError> {
-        match receiver {
-            Expr::Ident(name) => self.assign(name, new_obj),
+    fn assign_back(
+        &mut self,
+        receiver: &Spanned<Expr>,
+        new_obj: ExprValue,
+    ) -> Result<(), RuntimeError> {
+        match &receiver.node {
+            Expr::Ident(name) => self.assign(name, new_obj).map_err(Into::into),
             Expr::FieldAccess { reciever, accessor } => self.assign_place(
                 &Place::Field {
                     receiver: reciever.clone(),
@@ -570,7 +610,8 @@ impl Interpreter {
             ),
             _ => Err(WalkingError::InvalidDataType(
                 "Cannot assign to this expression".to_string(),
-            )),
+            )
+            .into()),
         }
     }
 
@@ -587,14 +628,14 @@ impl Interpreter {
         place: &Place,
         value: ExprValue,
         declaring: bool,
-    ) -> Result<(), WalkingError> {
+    ) -> Result<(), RuntimeError> {
         match place {
             Place::Ident(name) => {
                 if declaring {
                     self.declare(name, value);
                     Ok(())
                 } else {
-                    self.assign(name, value)
+                    self.assign(name, value).map_err(Into::into)
                 }
             }
             Place::Wildcard => Ok(()),
@@ -602,65 +643,80 @@ impl Interpreter {
                 if declaring {
                     return Err(WalkingError::InvalidDataType(
                         "Cannot use 'let' with field assignment".to_string(),
-                    ));
+                    )
+                    .into());
                 }
-                let obj = self.eval(receiver)?;
+                let obj = self.eval(receiver.as_ref())?;
                 let obj_data = obj.as_object()?;
 
                 let mut new_members = obj_data.members.clone();
                 new_members.insert(field.clone(), value);
 
                 let new_obj = ExprValue::object(obj_data.name.clone(), new_members);
-                self.assign_back(receiver, new_obj)
+                self.assign_back(receiver.as_ref(), new_obj)
             }
             Place::Index { receiver, index } => {
                 if declaring {
                     return Err(WalkingError::InvalidDataType(
                         "Cannot use 'let' with index assignment".to_string(),
-                    ));
+                    )
+                    .into());
                 }
-                let obj = self.eval(receiver)?;
+                let obj = self.eval(receiver.as_ref())?;
                 let obj_data = obj.as_object()?;
 
                 let mut new_members = obj_data.members.clone();
-                let key = match self.eval(index)? {
+                let key = match self.eval(index.as_ref())? {
                     ExprValue::Integer(x) => x.to_string(),
-                    x => return Err(WalkingError::InvalidDataType(x.to_string())),
+                    x => return Err(WalkingError::InvalidDataType(x.to_string()).into()),
                 };
                 new_members.insert(key, value);
 
                 let new_obj = ExprValue::object(obj_data.name.clone(), new_members);
-                self.assign_back(receiver, new_obj)
+                self.assign_back(receiver.as_ref(), new_obj)
             }
             Place::Tuple(_) => Err(WalkingError::InvalidDataType(
                 "Tuple destructuring not yet supported".to_string(),
-            )),
+            )
+            .into()),
             Place::Struct { .. } => Err(WalkingError::InvalidDataType(
                 "Struct destructuring not yet supported".to_string(),
-            )),
+            )
+            .into()),
         }
     }
 
-    fn eval(&mut self, expr: &Expr) -> Result<ExprValue, WalkingError> {
+    fn eval(&mut self, expr: &Spanned<Expr>) -> Result<ExprValue, RuntimeError> {
+        // Attach the current expression's span to any error that didn't already carry one,
+        // so the deepest source of failure ends up labelled.
+        self.eval_inner(expr)
+            .map_err(|e| e.with_span(expr.span.clone()))
+    }
+
+    fn eval_inner(&mut self, expr: &Spanned<Expr>) -> Result<ExprValue, RuntimeError> {
         use BinaryOperator as BO;
         use Expr as E;
         use ExprValue as EV;
 
-        match expr {
-            E::Ident(x) => self.lookup(x).cloned(),
+        match &expr.node {
+            E::Ident(x) => self.lookup(x).cloned().map_err(Into::into),
             E::Integer(x) => Ok(EV::Integer(*x)),
             E::Float(x) => Ok(EV::Float(x.into_inner())),
             E::Bool(x) => Ok(EV::Bool(*x)),
+            E::Error => Err(WalkingError::InvalidDataType(
+                "<parse error placeholder>".to_string(),
+            )
+            .into()),
             E::IndexAccess { reciever, expr } => {
-                let val = self.eval(expr)?;
-                let receiver_val = self.eval(reciever)?;
+                let val = self.eval(expr.as_ref())?;
+                let receiver_val = self.eval(reciever.as_ref())?;
 
                 if let EV::Object(obj) = receiver_val
                     && let Some(val) = obj.members.get(&val.to_string())
                 {
                     return Ok(val.clone());
                 }
-                Err(WalkingError::MissingField(val.to_string()))
+                Err(WalkingError::MissingField(val.to_string()).into())
             }
             E::Call(reciever, args) => {
                 let mut evaled_args = Vec::with_capacity(args.len());
@@ -669,30 +725,28 @@ impl Interpreter {
                 }
 
                 // If receiver is an identifier, use lookup_call for better stack traces
-                if let E::Ident(name) = reciever.as_ref() {
+                if let E::Ident(name) = &reciever.node {
                     return self.lookup_call(name, evaled_args);
                 }
 
                 // Otherwise evaluate the receiver expression
-                let receiver_val = self.eval(reciever)?;
+                let receiver_val = self.eval(reciever.as_ref())?;
                 let func = receiver_val.as_function()?;
                 let symbol = self.anonymous_symbol();
                 self.exec_func(symbol, evaled_args, func)
             }
             E::Unary { a, operator } => {
-                let a = self.eval(a)?;
+                let a = self.eval(a.as_ref())?;
 
                 match a {
                     EV::Integer(x) => Ok(EV::Integer(-x)),
                     EV::Bool(x) => Ok(EV::Bool(!x)),
-                    _ => Err(WalkingError::UnsupportedUnaryOperatorDataTypes(
-                        *operator, a,
-                    )),
+                    _ => Err(WalkingError::UnsupportedUnaryOperatorDataTypes(*operator, a).into()),
                 }
             }
             E::Binary { a, b, operator } => {
-                let a = self.eval(a)?;
-                let b = self.eval(b)?;
+                let a = self.eval(a.as_ref())?;
+                let b = self.eval(b.as_ref())?;
 
                 macro_rules! numeric_ops {
                     ($a:expr, $b:expr, $wrap:path) => {
@@ -714,9 +768,9 @@ impl Interpreter {
                 match (&a, &b) {
                     (EV::Integer(a), EV::Integer(b)) => numeric_ops!(*a, *b, EV::Integer),
                     (EV::Float(a), EV::Float(b)) => numeric_ops!(*a, *b, EV::Float),
-                    _ => Err(WalkingError::UnsupportedBinaryOperatorDataTypes(
-                        *operator, a, b,
-                    )),
+                    _ => Err(
+                        WalkingError::UnsupportedBinaryOperatorDataTypes(*operator, a, b).into(),
+                    ),
                 }
             }
             E::Block(stmts) => self.interpret_in_scope(stmts),
@@ -729,7 +783,7 @@ impl Interpreter {
                 }
             },
             E::While { condition, body } => loop {
-                let cond_val = self.eval(condition)?;
+                let cond_val = self.eval(condition.as_ref())?;
                 let value = cond_val.as_bool()?;
 
                 if !value {
@@ -748,7 +802,7 @@ impl Interpreter {
                 then_branch,
                 else_branch,
             } => {
-                let cond_val = self.eval(condition)?;
+                let cond_val = self.eval(condition.as_ref())?;
                 let value = cond_val.as_bool()?;
 
                 if value {
@@ -769,14 +823,14 @@ impl Interpreter {
                 Ok(EV::object(name.to_string(), obj))
             }
             E::FieldAccess { reciever, accessor } => {
-                let obj = self.eval(reciever)?;
+                let obj = self.eval(reciever.as_ref())?;
                 let obj_data = obj.as_object()?;
 
                 obj_data
                     .members
                     .get(accessor)
                     .cloned()
-                    .ok_or_else(|| WalkingError::MissingField(accessor.clone()))
+                    .ok_or_else(|| WalkingError::MissingField(accessor.clone()).into())
             }
             E::MethodCall {
                 reciever,
@@ -785,7 +839,7 @@ impl Interpreter {
             } => {
                 let mut evaled_args = Vec::with_capacity(args.len() + 1);
 
-                let receiver_val = self.eval(reciever)?;
+                let receiver_val = self.eval(reciever.as_ref())?;
                 evaled_args.push(receiver_val.clone());
 
                 for arg in args {
@@ -809,7 +863,7 @@ impl Interpreter {
                 target,
                 body,
             } => {
-                let target = self.eval(target)?;
+                let target = self.eval(target.as_ref())?;
                 let target = target.as_object()?;
                 let next = target.get("next")?.as_function()?;
                 loop {
@@ -818,13 +872,14 @@ impl Interpreter {
                     if val.name == "None" {
                         break Ok(ExprValue::Unit);
                     } else if val.name == "Some" {
-                        self.assign_place(place, val.get("item")?.clone(), true)?;
+                        self.assign_place(&place.node, val.get("item")?.clone(), true)?;
                         self.interpret(body)?;
                     } else {
                         return Err(WalkingError::InvalidDataType(format!(
                             "{} is not a valid Option",
                             val.name
-                        )));
+                        ))
+                        .into());
                     }
                 }
             }
@@ -833,15 +888,21 @@ impl Interpreter {
 
     pub fn interpret<'a>(
         &mut self,
-        stmts: impl IntoIterator<Item = &'a Stmt>,
-    ) -> Result<ExprValue, WalkingError> {
+        stmts: impl IntoIterator<Item = &'a Spanned<Stmt>>,
+    ) -> Result<ExprValue, RuntimeError> {
         let mut last_expr = ExprValue::Unit;
         for stmt in stmts {
             if self.control_flow_flags.contains(ControlFlowFlags::Return) {
                 break;
             }
 
-            match stmt {
+            match &stmt.node {
+                Stmt::Error => {
+                    return Err(RuntimeError::from(WalkingError::InvalidDataType(
+                        "<parse error placeholder>".to_string(),
+                    ))
+                    .with_span(stmt.span.clone()));
+                }
                 Stmt::Break { binding } => {
                     self.control_flow_flags |= ControlFlowFlags::Break;
                     return if let Some(binding) = binding {
@@ -857,7 +918,7 @@ impl Interpreter {
                     declaration,
                 } => {
                     let rhs = self.eval(rhs)?;
-                    self.assign_place(target, rhs, *declaration)?;
+                    self.assign_place(&target.node, rhs, *declaration)?;
                 }
                 Stmt::FunctionDefinition {
                     name,

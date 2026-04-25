@@ -2,10 +2,22 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"MyStruct { x: 1 }\")"
 ---
-- Expr:
-    StructInit:
-      name: MyStruct
-      members:
-        - name: x
-          expr:
-            Integer: 1
+- node:
+    Expr:
+      node:
+        StructInit:
+          name: MyStruct
+          members:
+            - name: x
+              expr:
+                node:
+                  Integer: 1
+                span:
+                  start: 14
+                  end: 15
+      span:
+        start: 0
+        end: 17
+  span:
+    start: 0
+    end: 17

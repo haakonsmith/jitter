@@ -2,13 +2,37 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"while 1 {}; while 1 {}\")"
 ---
-- Expr:
-    While:
-      condition:
-        Integer: 1
-      body: []
-- Expr:
-    While:
-      condition:
-        Integer: 1
-      body: []
+- node:
+    Expr:
+      node:
+        While:
+          condition:
+            node:
+              Integer: 1
+            span:
+              start: 6
+              end: 7
+          body: []
+      span:
+        start: 0
+        end: 10
+  span:
+    start: 0
+    end: 10
+- node:
+    Expr:
+      node:
+        While:
+          condition:
+            node:
+              Integer: 1
+            span:
+              start: 18
+              end: 19
+          body: []
+      span:
+        start: 12
+        end: 22
+  span:
+    start: 12
+    end: 22

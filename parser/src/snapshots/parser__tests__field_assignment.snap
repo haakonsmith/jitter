@@ -2,12 +2,28 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"obj.field = 5;\")"
 ---
-- Assignment:
-    target:
-      Field:
-        receiver:
-          Ident: obj
-        field: field
-    rhs:
-      Integer: 5
-    declaration: false
+- node:
+    Assignment:
+      target:
+        node:
+          Field:
+            receiver:
+              node:
+                Ident: obj
+              span:
+                start: 0
+                end: 3
+            field: field
+        span:
+          start: 0
+          end: 9
+      rhs:
+        node:
+          Integer: 5
+        span:
+          start: 12
+          end: 13
+      declaration: false
+  span:
+    start: 0
+    end: 13

@@ -2,13 +2,33 @@
 source: parser/src/lib.rs
 expression: "test_parse!(\"arr[0] = 1;\")"
 ---
-- Assignment:
-    target:
-      Index:
-        receiver:
-          Ident: arr
-        index:
-          Integer: 0
-    rhs:
-      Integer: 1
-    declaration: false
+- node:
+    Assignment:
+      target:
+        node:
+          Index:
+            receiver:
+              node:
+                Ident: arr
+              span:
+                start: 0
+                end: 3
+            index:
+              node:
+                Integer: 0
+              span:
+                start: 4
+                end: 5
+        span:
+          start: 0
+          end: 6
+      rhs:
+        node:
+          Integer: 1
+        span:
+          start: 9
+          end: 10
+      declaration: false
+  span:
+    start: 0
+    end: 10
