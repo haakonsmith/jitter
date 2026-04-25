@@ -58,7 +58,7 @@ fn bench_parse(c: &mut Criterion) {
         group.throughput(Throughput::Bytes(input.len() as u64));
         group.bench_function(name, |b| {
             b.iter_batched(
-                || tokenise(black_box(input)).unwrap(),
+                || tokenise(black_box(input)),
                 parse,
                 BatchSize::SmallInput,
             )

@@ -1,4 +1,4 @@
-sum Option = None | Some { item: _ };
+enum Option = None | Some { item: _ };
 
 fn next(self) {
     if self.index > length(self.arr) {

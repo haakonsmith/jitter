@@ -19,7 +19,7 @@ fn create_interpreter() -> Interpreter {
 }
 
 fn criterion_benchmark(c: &mut Criterion) {
-    let tokens = tokenise(FIBONACCI_INPUT).unwrap();
+    let tokens = tokenise(FIBONACCI_INPUT);
     let ast = parse(tokens).unwrap();
 
     c.bench_function("fibonnaci", |b| {

@@ -5,7 +5,7 @@ use parser::{parse, tokenise};
 
 macro_rules! eval {
     ($interp:expr, $input:expr) => {{
-        let tokens = tokenise($input).unwrap();
+        let tokens = tokenise($input);
         let stmts = parse(tokens).unwrap();
 
         let mut interpreter = $interp;
@@ -222,8 +222,7 @@ fn main_fn_scoping() {
              f();
              y
          }",
-    )
-    .unwrap();
+    );
     let stmts = parse(tokens).unwrap();
     let mut interpreter = Interpreter::default();
     interpreter.add_root_frame();

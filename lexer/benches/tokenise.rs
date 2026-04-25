@@ -56,7 +56,9 @@ fn bench_tokenise(c: &mut Criterion) {
         ("complex", COMPLEX),
     ] {
         group.throughput(Throughput::Bytes(input.len() as u64));
-        group.bench_function(name, |b| b.iter(|| tokenise(black_box(input)).unwrap()));
+        group.bench_function(name, |b| {
+            b.iter(|| tokenise(black_box(input)).collect::<Vec<_>>())
+        });
     }
 
     group.finish();

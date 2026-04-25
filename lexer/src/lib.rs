@@ -29,8 +29,8 @@ pub enum Token<'a> {
     Divide,
     #[token("*")]
     Multiply,
-    #[token("sum")]
-    Sum,
+    #[token("enum")]
+    Enum,
 
     #[token("!")]
     Bang,
@@ -119,6 +119,12 @@ pub enum Token<'a> {
 
     #[regex("[a-zA-Z_][a-zA-Z_0-9]*")]
     Ident(&'a str),
+
+    /// Sentinel emitted by the streaming lexer when input cannot be tokenised.
+    /// The parser treats this as an unexpected token and reports it through
+    /// chumsky's normal error machinery; the offending text can be recovered
+    /// from the span.
+    Error,
 }
 
 impl Display for Token<'_> {
@@ -170,7 +176,8 @@ impl Display for Token<'_> {
             Token::LSquare => write!(f, "["),
             Token::RSquare => write!(f, "]"),
             Token::Pipe => write!(f, "|"),
-            Token::Sum => write!(f, "sum"),
+            Token::Enum => write!(f, "enum"),
+            Token::Error => write!(f, "<error>"),
         }
     }
 }
@@ -184,24 +191,10 @@ pub struct TokenisationError<'a> {
 
 pub type SpannedToken<'a> = (Span, Token<'a>);
 
-pub fn tokenise(input: &str) -> Result<Vec<SpannedToken<'_>>, TokenisationError<'_>> {
-    let lexer = Token::lexer(input);
-
-    let mut tokens = Vec::new();
-
-    for (token, span) in lexer.spanned() {
-        match token {
-            Ok(x) => tokens.push((span, x)),
-            Err(_) => {
-                return Err(TokenisationError {
-                    raw: &input[span.clone()],
-                    span,
-                });
-            }
-        }
-    }
-
-    Ok(tokens)
+pub fn tokenise(input: &str) -> impl Iterator<Item = SpannedToken<'_>> {
+    Token::lexer(input)
+        .spanned()
+        .map(|(result, span)| (span, result.unwrap_or(Token::Error)))
 }
 
 // pub fn untokenise<'a>(input: impl Iterator<Item = Token<'a>>) -> String {

@@ -16,6 +16,7 @@ struct Args {
 }
 
 fn main() -> color_eyre::Result<()> {
+    color_eyre::install()?;
     let args = Args::parse();
 
     let mut interpreter = create_interpreter();
@@ -138,13 +139,7 @@ fn handle_repl_command(line: &str, interpreter: &Interpreter) -> bool {
 }
 
 fn parse_stmts(source: &str) -> color_eyre::Result<Vec<ast::Stmt>> {
-    let tokens = match parser::tokenise(source) {
-        Ok(tokens) => tokens,
-        Err(e) => {
-            print_lexer_error(source, e)?;
-            bail!("Tokenisation error");
-        }
-    };
+    let tokens = parser::tokenise(source);
 
     let (stmts, errors) = parser::parse(tokens).into_output_errors();
 
@@ -172,24 +167,6 @@ fn print_parse_error(source: &str, e: &Rich<Token>) -> color_eyre::Result<()> {
                 .with_message(format!("while parsing this {label}"))
                 .with_color(Color::Yellow)
         }))
-        .finish()
-        .eprint(("repl", Source::from(source)))?;
-
-    Ok(())
-}
-
-fn print_lexer_error(
-    source: &str,
-    e: parser::lexer::TokenisationError<'_>,
-) -> color_eyre::Result<()> {
-    Report::build(ReportKind::Error, ("repl", e.span.clone()))
-        .with_code(3)
-        .with_message(format!("{e}"))
-        .with_label(
-            Label::new(("repl", e.span.clone()))
-                .with_message("found unexpected token")
-                .with_color(Color::Red),
-        )
         .finish()
         .eprint(("repl", Source::from(source)))?;
 

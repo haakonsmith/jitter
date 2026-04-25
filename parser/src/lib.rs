@@ -2,7 +2,7 @@ pub use chumsky::error::*;
 use chumsky::{input::Stream, prelude::*};
 pub use lexer;
 
-use lexer::{Token, TokenisationError};
+use lexer::Token;
 
 use ast::*;
 
@@ -416,7 +416,7 @@ fn stmt_parser<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src> + 'tokens>(
             members: members.unwrap_or_default(),
         });
 
-    let sum_stmt = just(Token::Sum)
+    let sum_stmt = just(Token::Enum)
         .ignore_then(select! { Token::Ident(id) => id.to_owned() })
         .then_ignore(just(Token::Equals))
         .then(
@@ -515,15 +515,11 @@ pub fn parse_rich<'src>(
     }
 }
 
-pub fn tokenise<'a>(input: &'a str) -> Result<impl TokenInput<'a, 'a>, TokenisationError<'a>> {
-    let toks = lexer::tokenise(input)?;
-
-    Ok(
-        Stream::from_iter(toks.into_iter().map(|e| (e.1, SimpleSpan::from(e.0))))
-            // Tell chumsky to split the (Token, SimpleSpan) stream into its parts so that it can handle the spans for us
-            // This involves giving chumsky an 'end of input' span: we just use a zero-width span at the end of the string
-            .map((0..input.len()).into(), |(t, s): (_, _)| (t, s)),
-    )
+pub fn tokenise<'a>(input: &'a str) -> impl TokenInput<'a, 'a> {
+    Stream::from_iter(lexer::tokenise(input).map(|(span, tok)| (tok, SimpleSpan::from(span))))
+        // Tell chumsky to split the (Token, SimpleSpan) stream into its parts so that it can handle the spans for us
+        // This involves giving chumsky an 'end of input' span: we just use a zero-width span at the end of the string
+        .map((0..input.len()).into(), |(t, s): (_, _)| (t, s))
 }
 
 #[cfg(test)]
@@ -549,7 +545,7 @@ mod tests {
     /// Usage: test_parse!("input code" => expected_ast);
     macro_rules! test_parse {
         ($input:expr) => {{
-            let tokens = tokenise($input).unwrap();
+            let tokens = tokenise($input);
 
             #[cfg(feature = "rich-errors")]
             {
@@ -651,7 +647,7 @@ mod tests {
 
     #[test]
     fn test_parser_error() {
-        let _tokens = tokenise("1 + ++2 +   101  ").unwrap();
+        let _tokens = tokenise("1 + ++2 +   101  ");
 
         // assert_eq!(
         //     parse(&tokens),
@@ -993,7 +989,7 @@ mod tests {
 
     #[test]
     fn test_sum_type() {
-        insta::assert_yaml_snapshot!(test_parse!("sum Option = None | Some { item: Value }"));
+        insta::assert_yaml_snapshot!(test_parse!("enum Option = None | Some { item: Value }"));
     }
 
     // #[test]
