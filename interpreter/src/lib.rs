@@ -252,13 +252,20 @@ impl std::fmt::Display for ExprValue {
             ExprValue::Float(x) => write!(f, "{x}"),
             ExprValue::Object(obj) => {
                 let obj = obj.borrow();
-                write!(f, "{}: {{ ", obj.name)?;
+                if obj.members.is_empty() {
+                    return write!(f, "{} {{}}", obj.name);
+                }
+                write!(f, "{} {{ ", obj.name)?;
                 let mut members = obj.members.iter().peekable();
                 while let Some((key, value)) = members.next() {
+                    // Render string keys as bare identifiers (matches source syntax),
+                    // anything else falls back to Display in brackets to disambiguate.
+                    match key {
+                        ExprValue::String(s) => write!(f, "{s}: {value}")?,
+                        other => write!(f, "[{other}]: {value}")?,
+                    }
                     if members.peek().is_some() {
-                        write!(f, "{}: {}, ", key, value)?;
-                    } else {
-                        write!(f, "{}: {}", key, value)?;
+                        write!(f, ", ")?;
                     }
                 }
                 write!(f, " }}")
@@ -376,8 +383,18 @@ impl Interpreter {
         self.declare(
             "print",
             ExprValue::native_func(Rc::new(|args| {
-                println!("{args:?}");
-
+                // Space-separated Display formatting, like Python's print.
+                let mut iter = args.iter().peekable();
+                while let Some(arg) = iter.next() {
+                    if iter.peek().is_some() {
+                        print!("{arg} ");
+                    } else {
+                        println!("{arg}");
+                    }
+                }
+                if args.is_empty() {
+                    println!();
+                }
                 ExprValue::Unit
             })),
         );

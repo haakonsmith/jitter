@@ -48,7 +48,7 @@ fn run_file(
 
     match interpreter.interpret(&stmts) {
         Ok(ExprValue::Unit) => {}
-        Ok(val) => println!("{val:?}"),
+        Ok(val) => println!("{val}"),
         Err(err) => print_runtime_error(name, &source, &err)?,
     }
 
