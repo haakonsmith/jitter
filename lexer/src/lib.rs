@@ -31,6 +31,10 @@ pub enum Token<'a> {
     Multiply,
     #[token("enum")]
     Enum,
+    #[token("match")]
+    Match,
+    #[token("=>")]
+    FatArrow,
 
     #[token("!")]
     Bang,
@@ -177,6 +181,8 @@ impl Display for Token<'_> {
             Token::RSquare => write!(f, "]"),
             Token::Pipe => write!(f, "|"),
             Token::Enum => write!(f, "enum"),
+            Token::Match => write!(f, "match"),
+            Token::FatArrow => write!(f, "=>"),
             Token::Error => write!(f, "<error>"),
         }
     }

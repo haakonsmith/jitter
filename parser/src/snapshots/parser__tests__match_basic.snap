@@ -1,0 +1,55 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"value.match { Some { item: x } => x, None {} => 0 }\")"
+---
+- node:
+    Expr:
+      node:
+        Match:
+          scrutinee:
+            node:
+              Ident: value
+            span:
+              start: 0
+              end: 5
+          arms:
+            - pattern:
+                node:
+                  Variant:
+                    name: Some
+                    fields:
+                      - - item
+                        - node:
+                            Bind: x
+                          span:
+                            start: 27
+                            end: 28
+                span:
+                  start: 14
+                  end: 30
+              body:
+                node:
+                  Ident: x
+                span:
+                  start: 34
+                  end: 35
+            - pattern:
+                node:
+                  Variant:
+                    name: None
+                    fields: []
+                span:
+                  start: 37
+                  end: 44
+              body:
+                node:
+                  Integer: 0
+                span:
+                  start: 48
+                  end: 49
+      span:
+        start: 0
+        end: 51
+  span:
+    start: 0
+    end: 51

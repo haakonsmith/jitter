@@ -7,7 +7,8 @@ use std::{
 };
 
 use ast::{
-    BinaryOperator, Expr, MemberDefinition, Place, Span, Spanned, Stmt, SumMember, UnaryOperator,
+    BinaryOperator, Expr, Lit, MemberDefinition, Pattern, Place, Span, Spanned, Stmt, SumMember,
+    UnaryOperator,
 };
 use enumset::EnumSet;
 
@@ -714,6 +715,43 @@ impl Interpreter {
         }
     }
 
+    /// Try to match `pat` against `value`. Returns `Some(bindings)` on success — the bindings
+    /// are the names introduced by `Bind` patterns (and shorthand variant fields), to be
+    /// declared in a fresh scope by the caller. `None` means this arm doesn't match; the caller
+    /// should try the next one.
+    fn try_match(
+        &self,
+        pat: &Pattern,
+        value: &ExprValue,
+    ) -> Option<Vec<(String, ExprValue)>> {
+        match pat {
+            Pattern::Wildcard => Some(vec![]),
+            Pattern::Bind(name) => Some(vec![(name.clone(), value.clone())]),
+            Pattern::Literal(lit) => {
+                let lit_val = match lit {
+                    Lit::Integer(n) => ExprValue::Integer(*n),
+                    Lit::Float(f) => ExprValue::Float(f.into_inner()),
+                    Lit::Bool(b) => ExprValue::Bool(*b),
+                };
+                (lit_val == *value).then(Vec::new)
+            }
+            Pattern::Variant { name, fields } => {
+                let obj = value.as_object().ok()?;
+                let obj = obj.borrow();
+                if obj.name != *name {
+                    return None;
+                }
+                let mut bindings = vec![];
+                for (field_name, sub_pat) in fields {
+                    let key = ExprValue::String(field_name.clone());
+                    let field_val = obj.members.get(&key)?;
+                    bindings.extend(self.try_match(&sub_pat.node, field_val)?);
+                }
+                Some(bindings)
+            }
+        }
+    }
+
     fn eval(&mut self, expr: &Spanned<Expr>) -> Result<ExprValue, RuntimeError> {
         // Attach the current expression's span to any error that didn't already carry one,
         // so the deepest source of failure ends up labelled.
@@ -733,6 +771,23 @@ impl Interpreter {
             E::Bool(x) => Ok(EV::Bool(*x)),
             E::Error => {
                 Err(WalkingError::InvalidDataType("<parse error placeholder>".to_string()).into())
+            }
+            E::Match { scrutinee, arms } => {
+                let value = self.eval(scrutinee.as_ref())?;
+                for arm in arms {
+                    if let Some(bindings) = self.try_match(&arm.pattern.node, &value) {
+                        return self.in_scope(|this| {
+                            for (name, v) in bindings {
+                                this.declare(&name, v);
+                            }
+                            this.eval(&arm.body)
+                        });
+                    }
+                }
+                Err(
+                    WalkingError::InvalidDataType("non-exhaustive match".to_string())
+                        .into(),
+                )
             }
             E::IndexAccess { reciever, expr } => {
                 let val = self.eval(expr.as_ref())?;

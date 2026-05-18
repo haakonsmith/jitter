@@ -1,0 +1,11 @@
+---
+source: interpreter/tests/interpreter.rs
+expression: res
+---
+Err(RuntimeError(
+  kind: InvalidDataType("non-exhaustive match"),
+  span: Some(Range(
+    start: 20,
+    end: 38,
+  )),
+))

@@ -1,0 +1,63 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"it.next().match { Some { item } => item, None {} => 0 }\")"
+---
+- node:
+    Expr:
+      node:
+        Match:
+          scrutinee:
+            node:
+              MethodCall:
+                reciever:
+                  node:
+                    Ident: it
+                  span:
+                    start: 0
+                    end: 2
+                method: next
+                args: []
+            span:
+              start: 0
+              end: 9
+          arms:
+            - pattern:
+                node:
+                  Variant:
+                    name: Some
+                    fields:
+                      - - item
+                        - node:
+                            Bind: item
+                          span:
+                            start: 25
+                            end: 29
+                span:
+                  start: 18
+                  end: 31
+              body:
+                node:
+                  Ident: item
+                span:
+                  start: 35
+                  end: 39
+            - pattern:
+                node:
+                  Variant:
+                    name: None
+                    fields: []
+                span:
+                  start: 41
+                  end: 48
+              body:
+                node:
+                  Integer: 0
+                span:
+                  start: 52
+                  end: 53
+      span:
+        start: 0
+        end: 55
+  span:
+    start: 0
+    end: 55

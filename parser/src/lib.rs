@@ -48,9 +48,72 @@ fn block_body<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src>>(
         .boxed()
 }
 
-enum RecieverType {
-    Call,
-    Index,
+/// Pattern parser. Self-contained — patterns don't reference expressions in v1
+/// (no `n if n > 0` guards, no literal-expr patterns), so we don't need to thread `expr` through.
+fn pattern_parser<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src> + 'tokens>()
+-> impl TokenParser<'tokens, 'src, I, Spanned<Pattern>> {
+    recursive(|pattern: Recursive<dyn Parser<'_, I, Spanned<Pattern>, extra::Err<Rich<'_, Token<'_>>>>>| {
+        // Literal patterns: `1`, `1.5`, `true`, `false`.
+        let lit = spanned(select! {
+            Token::Integer(n) => Pattern::Literal(Lit::Integer(n)),
+            Token::Float(f)   => Pattern::Literal(Lit::Float(OrderedFloat(f))),
+            Token::True       => Pattern::Literal(Lit::Bool(true)),
+            Token::False      => Pattern::Literal(Lit::Bool(false)),
+        });
+
+        // `Name { field: pat, field, ... }` — variant pattern. The shorthand `{ x }` desugars
+        // to `{ x: <bind x> }`, matching the analogous `Foo { x }` shorthand in struct init
+        // (if/when we add it; for now this just parses the explicit form too).
+        let field_pat = spanned(select! { Token::Ident(name) => name.to_owned() })
+            .then(just(Token::Colon).ignore_then(pattern.clone()).or_not())
+            .map(|(name, sub)| {
+                let span = name.span.clone();
+                let sub = sub.unwrap_or_else(|| {
+                    Spanned::new(Pattern::Bind(name.node.clone()), span)
+                });
+                (name.node, sub)
+            });
+
+        let variant = spanned(
+            select! { Token::Ident(name) => name.to_owned() }
+                .then(
+                    field_pat
+                        .separated_by(just(Token::Comma))
+                        .allow_trailing()
+                        .collect::<Vec<(String, Spanned<Pattern>)>>()
+                        .delimited_by(just(Token::LCurly), just(Token::RCurly)),
+                )
+                .map(|(name, fields)| Pattern::Variant { name, fields }),
+        );
+
+        // Bare ident — `_` is wildcard, anything else is a binding.
+        let bind_or_wild = spanned(select! {
+            Token::Ident(name) if name == "_" => Pattern::Wildcard,
+            Token::Ident(name) => Pattern::Bind(name.to_owned()),
+        });
+
+        // Variant must come before bind_or_wild so `Foo {...}` doesn't get eaten as `Bind("Foo")`.
+        choice((lit, variant, bind_or_wild)).boxed()
+    })
+}
+
+/// Postfix operator applied to a receiver expression. Each variant becomes a different
+/// `Expr` shape in the foldl below — keeping them in one enum lets `choice((..))` produce
+/// a single uniform `Spanned<Suffix>` stream.
+enum Suffix {
+    /// `.method(args)`
+    MethodCall {
+        method: String,
+        args: Vec<Spanned<Expr>>,
+    },
+    /// `[index_expr]`
+    Index(Spanned<Expr>),
+    /// `.field`
+    Field(String),
+    /// `(args)` — bare call (receiver is the function value).
+    Call(Vec<Spanned<Expr>>),
+    /// `.match { pat => body, ... }` — postfix match. The receiver becomes the scrutinee.
+    Match(Vec<MatchArm>),
 }
 
 /// Builds precedence climbing from an atom parser: unary → postfix → mul/div → add/sub → comparison
@@ -77,6 +140,20 @@ fn prec_climb<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src> + 'tokens>(
         })
         .boxed();
 
+    let pattern = pattern_parser();
+
+    let match_arm = pattern
+        .clone()
+        .then_ignore(just(Token::FatArrow))
+        .then(expr.clone())
+        .map(|(pattern, body)| MatchArm { pattern, body });
+
+    let match_arms = match_arm
+        .separated_by(just(Token::Comma))
+        .allow_trailing()
+        .collect::<Vec<MatchArm>>()
+        .delimited_by(just(Token::LCurly), just(Token::RCurly));
+
     let postfix = unary
         .clone()
         .foldl(
@@ -92,19 +169,26 @@ fn prec_climb<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src> + 'tokens>(
                                 .collect::<Vec<Spanned<Expr>>>()
                                 .delimited_by(just(Token::LParen), just(Token::RParen)),
                         )
-                        .map(|(method, args)| (RecieverType::Call, method, Some(args))),
+                        .map(|(method, args)| Suffix::MethodCall { method, args }),
+                ),
+                // Postfix match: .match { arms }  (must come before .field so `match` keyword wins)
+                spanned(
+                    just(Token::Dot)
+                        .ignore_then(just(Token::Match))
+                        .ignore_then(match_arms.clone())
+                        .map(Suffix::Match),
                 ),
                 // Index access: [expr]
                 spanned(
                     expr.clone()
                         .delimited_by(just(Token::LSquare), just(Token::RSquare))
-                        .map(|expr| (RecieverType::Index, String::new(), Some(vec![expr]))),
+                        .map(Suffix::Index),
                 ),
                 // Field access: .field
                 spanned(
                     just(Token::Dot)
                         .ignore_then(select! { Token::Ident(name) => name.to_owned() })
-                        .map(|field| (RecieverType::Call, field, None)),
+                        .map(Suffix::Field),
                 ),
                 // Function call: (args)
                 spanned(
@@ -113,35 +197,31 @@ fn prec_climb<'tokens, 'src: 'tokens, I: TokenInput<'tokens, 'src> + 'tokens>(
                         .allow_trailing()
                         .collect::<Vec<Spanned<Expr>>>()
                         .delimited_by(just(Token::LParen), just(Token::RParen))
-                        .map(|args| (RecieverType::Call, String::new(), Some(args))),
+                        .map(Suffix::Call),
                 ),
             ))
             .repeated(),
             |receiver, suffix| {
                 let span = join_spans(&receiver.span, &suffix.span);
-                let (ty, name, args_opt) = suffix.node;
-                let node = if let Some([_]) = args_opt.as_deref()
-                    && matches!(ty, RecieverType::Index)
-                {
-                    let mut args = args_opt.unwrap();
-                    let expr = args.pop().unwrap();
-                    Expr::IndexAccess {
+                let node = match suffix.node {
+                    Suffix::MethodCall { method, args } => Expr::MethodCall {
                         reciever: Box::new(receiver),
-                        expr: Box::new(expr),
-                    }
-                } else if name.is_empty() {
-                    Expr::Call(Box::new(receiver), args_opt.unwrap())
-                } else if let Some(args) = args_opt {
-                    Expr::MethodCall {
-                        reciever: Box::new(receiver),
-                        method: name,
+                        method,
                         args,
-                    }
-                } else {
-                    Expr::FieldAccess {
+                    },
+                    Suffix::Index(idx) => Expr::IndexAccess {
+                        reciever: Box::new(receiver),
+                        expr: Box::new(idx),
+                    },
+                    Suffix::Field(name) => Expr::FieldAccess {
                         reciever: Box::new(receiver),
                         accessor: name,
-                    }
+                    },
+                    Suffix::Call(args) => Expr::Call(Box::new(receiver), args),
+                    Suffix::Match(arms) => Expr::Match {
+                        scrutinee: Box::new(receiver),
+                        arms,
+                    },
                 };
                 Spanned::new(node, span)
             },
@@ -1072,6 +1152,27 @@ mod tests {
     #[test]
     fn test_sum_type() {
         insta::assert_yaml_snapshot!(test_parse!("enum Option = None | Some { item: Value }"));
+    }
+
+    #[test]
+    fn test_match_basic() {
+        insta::assert_yaml_snapshot!(test_parse!(
+            "value.match { Some { item: x } => x, None {} => 0 }"
+        ));
+    }
+
+    #[test]
+    fn test_match_chained_after_method() {
+        insta::assert_yaml_snapshot!(test_parse!(
+            "it.next().match { Some { item } => item, None {} => 0 }"
+        ));
+    }
+
+    #[test]
+    fn test_match_literals_and_wildcard() {
+        insta::assert_yaml_snapshot!(test_parse!(
+            "n.match { 0 => true, 1 => true, _ => false }"
+        ));
     }
 
     /// Recovery: malformed first statement should yield a Stmt::Error and let the second statement parse.

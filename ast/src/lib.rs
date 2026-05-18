@@ -148,8 +148,48 @@ pub enum Expr {
         b: Box<Spanned<Expr>>,
         operator: BinaryOperator,
     },
+    /// Postfix `value.match { pat => body, ... }` — scrutinee is the receiver of `.match`.
+    Match {
+        scrutinee: Box<Spanned<Expr>>,
+        arms: Vec<MatchArm>,
+    },
     /// Placeholder produced by parser error recovery so downstream passes can keep going.
     Error,
+}
+
+/// Literal value usable inside a pattern. A subset of `Expr`'s leaf literals — no `Ident`
+/// (those are bind/wildcard) and no nested expressions.
+#[derive(Debug, PartialEq, Eq, Clone, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum Lit {
+    Integer(isize),
+    Float(OrderedFloat<f64>),
+    Bool(bool),
+}
+
+/// Pattern for a `match` arm. Recursive — variant patterns can nest sub-patterns inside their fields.
+#[derive(Debug, PartialEq, Eq, Clone, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum Pattern {
+    /// `_` — matches anything, binds nothing.
+    Wildcard,
+    /// Bare identifier — always matches, binds the value to this name.
+    Bind(String),
+    /// Integer / float / bool literal — matches by value equality.
+    Literal(Lit),
+    /// `Name { field: pat, ... }` — matches an object whose `name` is `Name` and whose
+    /// listed fields each match their sub-pattern. Field shorthand `{ x }` desugars to `{ x: x }`.
+    Variant {
+        name: String,
+        fields: Vec<(String, Spanned<Pattern>)>,
+    },
+}
+
+#[derive(Debug, PartialEq, Eq, Clone, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub struct MatchArm {
+    pub pattern: Spanned<Pattern>,
+    pub body: Spanned<Expr>,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Hash)]

@@ -1,0 +1,58 @@
+---
+source: parser/src/lib.rs
+expression: "test_parse!(\"n.match { 0 => true, 1 => true, _ => false }\")"
+---
+- node:
+    Expr:
+      node:
+        Match:
+          scrutinee:
+            node:
+              Ident: n
+            span:
+              start: 0
+              end: 1
+          arms:
+            - pattern:
+                node:
+                  Literal:
+                    Integer: 0
+                span:
+                  start: 10
+                  end: 11
+              body:
+                node:
+                  Bool: true
+                span:
+                  start: 15
+                  end: 19
+            - pattern:
+                node:
+                  Literal:
+                    Integer: 1
+                span:
+                  start: 21
+                  end: 22
+              body:
+                node:
+                  Bool: true
+                span:
+                  start: 26
+                  end: 30
+            - pattern:
+                node: Wildcard
+                span:
+                  start: 32
+                  end: 33
+              body:
+                node:
+                  Bool: false
+                span:
+                  start: 37
+                  end: 42
+      span:
+        start: 0
+        end: 44
+  span:
+    start: 0
+    end: 44

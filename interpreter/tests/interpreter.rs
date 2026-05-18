@@ -233,3 +233,60 @@ fn main_fn_scoping() {
     let res = interpreter.lookup_call("main", vec![]);
     insta::assert_ron_snapshot!("main_call", res);
 }
+
+#[test]
+fn match_variant_with_binding() {
+    let (_, res) = eval!(
+        "let v = Some { item: 42 };
+         v.match {
+            Some { item: x } => x + 1,
+            None {} => 0,
+         }"
+    );
+    insta::assert_ron_snapshot!(res);
+}
+
+#[test]
+fn match_literal_and_wildcard() {
+    let (_, res) = eval!(
+        "let n = 7;
+         n.match {
+            0 => 100,
+            7 => 200,
+            _ => 300,
+         }"
+    );
+    insta::assert_ron_snapshot!(res);
+}
+
+#[test]
+fn match_field_shorthand() {
+    let (_, res) = eval!(
+        "let v = Wrap { x: 10 };
+         v.match { Wrap { x } => x }"
+    );
+    insta::assert_ron_snapshot!(res);
+}
+
+#[test]
+fn match_non_exhaustive_errors() {
+    let (_, res) = eval!(
+        "let n = 5;
+         n.match { 0 => 1 }"
+    );
+    insta::assert_ron_snapshot!(res);
+}
+
+#[test]
+fn match_chained_after_method_call() {
+    // Regression check: `value.method().match { ... }` chains correctly through postfix.
+    let (_, res) = eval!(
+        "fn get(self) { Some { item: 99 } }
+         let obj = Box { get: get };
+         obj.get().match {
+            Some { item } => item,
+            None {} => 0,
+         }"
+    );
+    insta::assert_ron_snapshot!(res);
+}
