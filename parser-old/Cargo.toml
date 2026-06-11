@@ -1,12 +1,12 @@
 [package]
-name = "parser"
+name = "parser-old"
 version = "0.1.0"
 edition = "2024"
 
 [dependencies]
 chumsky = "0.12.0"
 itertools = "0.14.0"
-lexer = { path = "../lexer" }
+lexer = { path = "../lexer-old", package = "lexer-old" }
 ast = { path = "../ast" }
 thiserror = "2.0.18"
 

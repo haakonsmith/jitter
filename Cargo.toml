@@ -5,11 +5,11 @@
 
 [workspace]
 resolver = "2"
-members = ["lexer", "parser", "repl", "interpreter", "pest-parser", "ast", "cst"]
+members = ["lexer-old", "parser-old", "repl", "interpreter", "pest-parser", "ast", "cst"]
 
 [workspace.dependencies]
-lexer = { path = "./lexer" }
-parser = { path = "./parser" }
+lexer = { path = "./lexer-old", package = "lexer-old" }
+parser = { path = "./parser-old", package = "parser-old" }
 ast = { path = "./ast" }
 interpreter = { path = "./interpreter" }
 ariadne = "0.6.0"

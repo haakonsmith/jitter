@@ -874,7 +874,6 @@ dependencies = [
  "derive_more",
  "enumset",
  "insta",
- "parser",
  "serde",
  "string-interner",
  "thiserror",
@@ -939,7 +938,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
 
 [[package]]
-name = "lexer"
+name = "lexer-old"
 version = "0.1.0"
 dependencies = [
  "criterion",
@@ -1179,7 +1178,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "parser"
+name = "parser-old"
 version = "0.1.0"
 dependencies = [
  "ariadne",
@@ -1188,7 +1187,7 @@ dependencies = [
  "criterion",
  "insta",
  "itertools 0.14.0",
- "lexer",
+ "lexer-old",
  "thiserror",
 ]
 
@@ -1557,7 +1556,7 @@ dependencies = [
  "color-eyre",
  "eyre",
  "interpreter",
- "parser",
+ "parser-old",
  "rustyline",
 ]
 
