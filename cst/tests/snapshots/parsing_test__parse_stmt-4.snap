@@ -1,0 +1,23 @@
+---
+source: cst/tests/parsing_test.rs
+expression: "parse(\"x = 1 + 2\")"
+---
+(
+    Root@0..9
+      AssignStmt@0..9
+        Atom@0..1
+          Ident@0..1 "x"
+        Whitespace@1..2 " "
+        Equals@2..3 "="
+        BinExpr@3..9
+          Whitespace@3..4 " "
+          Atom@4..5
+            Number@4..5 "1"
+          Whitespace@5..6 " "
+          Plus@6..7 "+"
+          Whitespace@7..8 " "
+          Atom@8..9
+            Number@8..9 "2"
+    ,
+    [],
+)

@@ -1,0 +1,12 @@
+---
+source: cst/tests/parsing_test.rs
+expression: "parse(\"{}\")"
+---
+(
+    Root@0..2
+      Block@0..2
+        LBrace@0..1 "{"
+        RBrace@1..2 "}"
+    ,
+    [],
+)

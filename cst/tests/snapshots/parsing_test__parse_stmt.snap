@@ -1,0 +1,34 @@
+---
+source: cst/tests/parsing_test.rs
+expression: "parse(\"let x = 1\")"
+---
+(
+    Root@0..9
+      LetStmt@0..9
+        Let@0..3 "let"
+        Whitespace@3..4 " "
+        Atom@4..5
+          Ident@4..5 "x"
+        Whitespace@5..6 " "
+        Equals@6..7 "="
+        Whitespace@7..8 " "
+        Atom@8..9
+          Number@8..9 "1"
+        Error@9..9
+    ,
+    [
+        ParseError {
+            kind: Expected {
+                expected: ExpectedSet(
+                    [
+                        Token(
+                            Semicolon,
+                        ),
+                    ],
+                ),
+                found: Eof,
+            },
+            primary: 9..9,
+        },
+    ],
+)

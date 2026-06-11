@@ -1,0 +1,11 @@
+---
+source: cst/tests/parsing_test.rs
+expression: "parse(\"1\")"
+---
+(
+    Root@0..1
+      Atom@0..1
+        Number@0..1 "1"
+    ,
+    [],
+)

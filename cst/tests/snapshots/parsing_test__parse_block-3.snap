@@ -1,0 +1,25 @@
+---
+source: cst/tests/parsing_test.rs
+expression: "parse(\"{ let x = 1; }\")"
+---
+(
+    Root@0..14
+      Block@0..14
+        LBrace@0..1 "{"
+        Whitespace@1..2 " "
+        LetStmt@2..12
+          Let@2..5 "let"
+          Whitespace@5..6 " "
+          Atom@6..7
+            Ident@6..7 "x"
+          Whitespace@7..8 " "
+          Equals@8..9 "="
+          Whitespace@9..10 " "
+          Atom@10..11
+            Number@10..11 "1"
+          Semicolon@11..12 ";"
+        Whitespace@12..13 " "
+        RBrace@13..14 "}"
+    ,
+    [],
+)
