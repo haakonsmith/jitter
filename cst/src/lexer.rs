@@ -17,7 +17,8 @@ pub enum SyntaxKind {
     Comment,
     #[regex(r"[0-9]+")]
     Number,
-    #[regex(r"[A-Za-z_][A-Za-z_0-9]*")]
+    // Bare `_` is excluded here so `#[token("_")] Underscore` wins unambiguously.
+    #[regex(r"[A-Za-z_][A-Za-z_0-9]+|[A-Za-z][A-Za-z_0-9]*")]
     Ident,
     #[token("+")]
     #[static_text("+")]
@@ -115,19 +116,102 @@ pub enum SyntaxKind {
     #[static_text(";")]
     #[token(";")]
     Semicolon,
+    #[static_text("[")]
+    #[token("[")]
+    LBracket,
+    #[static_text("]")]
+    #[token("]")]
+    RBracket,
+    #[static_text(":")]
+    #[token(":")]
+    Colon,
+
+    // --- keywords ---
+    #[static_text("fn")]
+    #[token("fn")]
+    Fn,
+    #[static_text("if")]
+    #[token("if")]
+    If,
+    #[static_text("else")]
+    #[token("else")]
+    Else,
+    #[static_text("while")]
+    #[token("while")]
+    While,
+    #[static_text("for")]
+    #[token("for")]
+    For,
+    #[static_text("in")]
+    #[token("in")]
+    In,
+    #[static_text("loop")]
+    #[token("loop")]
+    Loop,
+    #[static_text("return")]
+    #[token("return")]
+    Return,
+    #[static_text("break")]
+    #[token("break")]
+    Break,
+    #[static_text("struct")]
+    #[token("struct")]
+    Struct,
+    /// `_` wildcard — matched before `Ident` so bare `_` is unambiguous.
+    #[static_text("_")]
+    #[token("_")]
+    Underscore,
+
     /// Any byte the lexer didn't recognise. Produced by `lex()` from logos's
     /// `Err` arm so unrecognised input still appears in the CST verbatim.
     Unknown,
 
     // --- node kinds (never lexed) ---
     Root,
+    // Statements
     Atom,
-    BinExpr,
-    ParenExpr,
+    ExprStmt,
     LetStmt,
     AssignStmt,
-    Pattern,
+    ReturnStmt,
+    BreakStmt,
+    // Expressions
+    BinExpr,
+    UnaryExpr,
+    ParenExpr,
+    CallExpr,
+    FieldExpr,
+    MethodCallExpr,
+    IndexExpr,
+    IfExpr,
+    WhileExpr,
+    ForExpr,
+    LoopExpr,
+    MatchExpr,
+    StructInitExpr,
     Block,
+    ArgList,
+    MatchArm,
+    FieldInit,
+    // Definitions
+    FnDef,
+    ParamList,
+    Param,
+    StructDef,
+    FieldDef,
+    EnumDef,
+    Variant,
+    // Patterns
+    Pattern,
+    WildcardPat,
+    BindPat,
+    LitPat,
+    VariantPat,
+    TuplePat,
+    FieldPat,
+    // Types
+    TypeRef,
+    TypeArg,
     /// Wraps a damaged region of the input. May be empty (zero-width) when the
     /// error is a missing token rather than an unexpected one.
     Error,

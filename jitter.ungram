@@ -1,0 +1,108 @@
+// Jitter CST grammar — used by `cargo xtask codegen` to generate
+// cst/src/generated/nodes.rs with typed accessor wrappers.
+//
+// Conventions:
+//   - Names in PascalCase correspond to SK node variants and get struct wrappers.
+//   - Names listed in TOKEN_GROUPS in xtask/src/main.rs get token-kind wrappers.
+//   - Tokens in single quotes map to SK variants via the table in xtask/src/main.rs.
+
+Root = stmts:Stmt*
+
+// ===== Statements =====
+
+Stmt =
+  LetStmt
+| AssignStmt
+| ExprStmt
+| FnDef
+| StructDef
+| EnumDef
+| ReturnStmt
+| BreakStmt
+| Block
+
+LetStmt    = 'let' pattern:Pattern '=' expr:Expr ';'
+AssignStmt = lhs:Expr op:AssignOp rhs:Expr ';'?
+ExprStmt   = expr:Expr ';'
+ReturnStmt = 'return' expr:Expr? ';'?
+BreakStmt  = 'break' expr:Expr? ';'?
+
+// ===== Functions =====
+
+FnDef    = 'fn' 'ident' params:ParamList ('->' return_type:TypeRef)? body:Block
+ParamList = '(' params:Param* ')'
+Param     = 'ident' (':' type_ref:TypeRef)?
+
+// ===== Data definitions =====
+
+StructDef = 'struct' 'ident' '{' fields:FieldDef* '}'
+FieldDef  = 'ident' ':' type_ref:TypeRef
+
+EnumDef  = 'enum' 'ident' '{' variants:Variant* '}'
+Variant  = 'ident' ('{' fields:FieldDef* '}')?
+
+// ===== Expressions =====
+
+Expr =
+  Atom
+| BinExpr
+| UnaryExpr
+| ParenExpr
+| CallExpr
+| FieldExpr
+| MethodCallExpr
+| IndexExpr
+| IfExpr
+| WhileExpr
+| ForExpr
+| LoopExpr
+| MatchExpr
+| StructInitExpr
+| Block
+
+Atom           = 'ident' | 'number' | 'true' | 'false'
+BinExpr        = lhs:Expr op:BinOp rhs:Expr
+UnaryExpr      = op:UnaryOp expr:Expr
+ParenExpr      = '(' expr:Expr ')'
+CallExpr       = callee:Expr args:ArgList
+FieldExpr      = receiver:Expr '.' 'ident'
+MethodCallExpr = receiver:Expr '.' 'ident' args:ArgList
+IndexExpr      = receiver:Expr '[' index:Expr ']'
+IfExpr         = 'if' condition:Expr then_branch:Block ('else' else_branch:Block)?
+WhileExpr      = 'while' condition:Expr body:Block
+ForExpr        = 'for' pattern:Pattern 'in' target:Expr body:Block
+LoopExpr       = 'loop' body:Block
+MatchExpr      = scrutinee:Expr '.' 'match' '{' arms:MatchArm* '}'
+StructInitExpr = 'ident' '{' fields:FieldInit* '}'
+Block          = '{' stmts:Stmt* '}'
+
+ArgList   = '(' args:Expr* ')'
+MatchArm  = pattern:Pattern '=>' body:Expr
+FieldInit = 'ident' ':' expr:Expr
+
+// ===== Operators (token-group rules — see TOKEN_GROUPS in xtask) =====
+
+BinOp    = '+' | '-' | '*' | '/' | '<' | '<=' | '>' | '>=' | '==' | '!='
+AssignOp = '=' | '+=' | '-=' | '*=' | '/='
+UnaryOp  = '-' | '!'
+
+// ===== Patterns =====
+
+Pattern =
+  WildcardPat
+| BindPat
+| LitPat
+| VariantPat
+| TuplePat
+
+WildcardPat = '_'
+BindPat     = 'ident'
+LitPat      = 'number' | 'true' | 'false'
+VariantPat  = 'ident' ('{' fields:FieldPat* '}')?
+TuplePat    = '(' pats:Pattern* ')'
+FieldPat    = 'ident' (':' pattern:Pattern)?
+
+// ===== Types =====
+
+TypeRef = 'ident' ('<' args:TypeArg* '>')?
+TypeArg = TypeRef

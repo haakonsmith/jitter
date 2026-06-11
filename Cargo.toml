@@ -5,7 +5,7 @@
 
 [workspace]
 resolver = "2"
-members = ["lexer-old", "parser-old", "repl", "interpreter", "pest-parser", "ast", "cst"]
+members = ["lexer-old", "parser-old", "repl", "interpreter", "pest-parser", "ast", "cst", "xtask"]
 
 [workspace.dependencies]
 lexer = { path = "./lexer-old", package = "lexer-old" }
